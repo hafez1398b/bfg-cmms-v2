@@ -24,3 +24,26 @@ function cases(calc){
  return checks;
 }
 test('R4111 reconciles runtime and unique failure counts conservatively',()=>{cases(runReliability);});
+
+test('R4111 MTTR pools unique verified repair events, not factory averages',()=>{
+ const assert=require('node:assert/strict'),{repairSample}=require('../public/insights/control-r4102');
+ const date='2026-12-12T08:00:00+03:30',asOf='2026-12-14T12:00:00+03:30';
+ const model={format:'BFG-R4107-FAILURE-REVIEW-1',counts:{asOf},orders:[],reviews:[],events:[],assets:[{id:'s1',type:'site',code:'B1'},{id:'s2',type:'site',code:'B2'},{id:'a1',parent:'s1'},{id:'a2',parent:'s2'}]};
+ for(const [i,minutes,asset] of [[1,120,'a1'],[2,60,'a2'],[3,30,'a2']]){
+   const order={id:'o'+i,eligible:true,type:'BD',status:'closed',provenanceStatus:'verified',confirmationStatus:'confirmed',rowVersion:'3',assetId:asset};
+   model.orders.push(order);
+   model.events.push({id:'f'+i,status:i===1?'verified':'resolved',provenance_status:'verified',equipment_id:asset,occurred_at:date});
+   model.reviews.push({order_id:order.id,decision:'confirmed',failure_id:'f'+i,repair_minutes:minutes,source_snapshot:{orderVersion:'3',event:{occurred_at:date}}});
+ }
+ assert.equal(repairSample(model).meanHours,210/60/3);
+ assert.equal(repairSample(model,x=>x.scope==='B1').meanHours,2);
+ assert.equal(repairSample(model,x=>x.scope==='B2').meanHours,0.75);
+ const stale={...model,reviews:model.reviews.map((r,i)=>i===0?{...r,source_snapshot:{...r.source_snapshot,orderVersion:'2'}}:r)};
+ assert.equal(repairSample(stale).count,2);
+ const duplicate={...model,orders:[...model.orders,{...model.orders[0],id:'o4'}],reviews:[...model.reviews,{...model.reviews[0],order_id:'o4'}]};
+ assert.equal(repairSample(duplicate).count,2);
+ assert.equal(repairSample(duplicate).excluded,1);
+ const noTime={...model,reviews:model.reviews.map(r=>({...r,repair_minutes:null}))};
+ assert.equal(repairSample(noTime).meanHours,null);
+ assert.equal(repairSample(noTime).withoutDuration,3);
+});
