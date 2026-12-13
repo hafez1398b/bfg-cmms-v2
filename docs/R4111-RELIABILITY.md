@@ -24,3 +24,6 @@ Run node --test test/r4111-reliability.test.js test/r4111-coverage.test.js; npm 
 - 35 synthetic assertions passed in JS runtime for these changes. Full Node, PostgreSQL and browser acceptance remain pending.
 
 - R4111.2: an existing confirmed/linked failure can receive a new attested repair-duration review revision. Requires current order/review/event versions, terminal verified event and no other confirmed review; original event is unchanged, and audit and review commit together. The failure-review screen uses the dashboard sample calculation. 20 synthetic checks on mocked DB transactions passed; real PostgreSQL and browser tests pending.
+
+## Read-only migration readiness
+With DATABASE_URL explicitly set in an authorized environment, run `node scripts/check-r4111-readiness.js`. It reads only information_schema and the migration ledger; never runs a migration or writes audit/data. It reports missing prerequisites, missing 024, pending 025, incomplete/untracked tables and checksum conflicts. Column presence is not full constraint validation. Exit 2 means review required. Full migration approval is always false until isolated restore/testing; do not run the generic migration runner against the live database on this evidence alone. 13 synthetic assertions passed for readiness. Cache tags for the two UI files are R4111.2.
