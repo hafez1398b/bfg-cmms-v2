@@ -22,3 +22,5 @@ Run node --test test/r4111-reliability.test.js test/r4111-coverage.test.js; npm 
 - Review progress shows all-time eligible work orders separately from time-filtered KPI; pending, stale and confirmed missing-duration cases require follow-up. No bulk approval.
 - Documented MTBF appears on the main KPI row. Monthly bars use only periods wholly inside one month; cross-month periods remain in overall totals without fabricated allocations. Equipment coverage is presence of at least one valid period, not proof of full time coverage. Invalid overlap and runtime bounds fail closed.
 - 35 synthetic assertions passed in JS runtime for these changes. Full Node, PostgreSQL and browser acceptance remain pending.
+
+- R4111.2: an existing confirmed/linked failure can receive a new attested repair-duration review revision. Requires current order/review/event versions, terminal verified event and no other confirmed review; original event is unchanged, and audit and review commit together. The failure-review screen uses the dashboard sample calculation. 20 synthetic checks on mocked DB transactions passed; real PostgreSQL and browser tests pending.
