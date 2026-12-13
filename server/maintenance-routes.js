@@ -410,6 +410,11 @@ SELECT jsonb_build_object('format','BFG-HISTORY-EVIDENCE-44','asOf',statement_ti
   router.get('/maintenance/history-r4104/:id/revisions', send(req=>historyR4104.revisions(pool,req.user,security,req.params.id)));
   router.post('/maintenance/history-r4104/:id/corrections', send(req=>historyR4104.correct(pool,req.user,security,req.params.id,req.body||{})));
 
+  const reliabilityR4111=require('./reliability-r4111');
+  router.use('/maintenance/reliability-r4111',(req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
+  router.get('/maintenance/reliability-r4111',send(req=>reliabilityR4111.getPeriods(pool,req.user,security)));
+  router.post('/maintenance/reliability-r4111',send(req=>reliabilityR4111.savePeriod(pool,req.user,security,req.body||{})));
+  router.post('/maintenance/reliability-r4111/:id/void',send(req=>reliabilityR4111.voidPeriod(pool,req.user,security,req.params.id,req.body||{})));
   const failureReviewR4107=require('./failure-review-r4107');
   router.use('/maintenance/failure-review-r4107',(req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
   router.get('/maintenance/failure-review-r4107',send(req=>failureReviewR4107.report(pool,req.user,security)));
