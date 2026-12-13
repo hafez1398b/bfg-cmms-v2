@@ -52,12 +52,12 @@ function summarize(lines) {
   return { labor, parts, externalServices, total: labor + parts + externalServices };
 }
 
-async function withTransaction(pool, work) {
+async function withTransaction(pool, work, dryRun = false) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const result = await work(client);
-    await client.query('COMMIT');
+    await client.query(dryRun ? 'ROLLBACK' : 'COMMIT');
     return result;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
@@ -115,7 +115,7 @@ async function publish(client, user, event) {
 function itemDto(row, balances = []) {
   return {
     id: row.id, code: row.code, name: row.name, unit: row.unit, cat: row.cat, loc: row.loc,
-    stock: Number(row.stock) || 0, min: Number(row.min_stock) || 0, minStock: Number(row.min_stock) || 0,
+    mroKind: row.ext?.mro?.kind || null, stock: Number(row.stock) || 0, min: Number(row.min_stock) || 0, minStock: Number(row.min_stock) || 0,
     price: Number(row.price) || 0, rowVersion: Number(row.row_version), deletedAt: row.deleted_at || null,
     balances: balances.map(balance => ({
       locationId: balance.location_id, warehouseId: balance.warehouse_id, code: balance.location_code || null,
@@ -500,9 +500,9 @@ async function listAvailableItems(pool) {
      LEFT JOIN item_balances b ON b.item_id=i.id
      LEFT JOIN storage_locations l ON l.id=b.location_id AND l.deleted_at IS NULL
      LEFT JOIN warehouses w ON w.id=l.warehouse_id AND w.deleted_at IS NULL AND w.active=true
-     WHERE i.deleted_at IS NULL
+     WHERE i.deleted_at IS NULL AND i.ext->'mro'->>'kind'='spare'
      GROUP BY i.id,i.code,i.name,i.unit,i.cat
-     ORDER BY i.code LIMIT 500`
+     ORDER BY i.code`
   );
   return rows.map(row => ({
     id:row.id, code:row.code, name:row.name, unit:row.unit, category:row.cat || null,
@@ -515,7 +515,7 @@ async function listItems(pool) {
     `SELECT i.*, COALESCE(b.on_hand, i.stock, 0) AS stock
      FROM items i
      LEFT JOIN (SELECT item_id, SUM(on_hand) AS on_hand FROM item_balances GROUP BY item_id) b ON b.item_id=i.id
-     WHERE i.deleted_at IS NULL ORDER BY i.code LIMIT 500`
+     WHERE i.deleted_at IS NULL ORDER BY i.code`
   );
   return rows.map(row => itemDto(row));
 }
@@ -580,7 +580,7 @@ async function listLedger(pool, filters = {}) {
   const { rows } = await pool.query(
     `SELECT * FROM inventory_ledger
      WHERE ($1::text IS NULL OR item_id=$1) AND ($2::text IS NULL OR work_order_id=$2)
-     ORDER BY created_at DESC LIMIT 200`,
+     ORDER BY created_at DESC, id DESC`,
     [filters.itemId || null, filters.workOrderId || null]
   );
   return rows.map(ledgerDto);
@@ -724,3 +724,107 @@ module.exports = {
   createItem, updateItem, archiveItem, listItems, listAvailableItems, getItem, listWarehouses, createWarehouse, createLocation,
   listLedger, addCost, listCosts, saveAttachment, listAttachments, getAttachment, confirmDelivery
 };
+
+// Weekly warehouse snapshot: preview first, then atomic reconciliation using existing ledger.
+const weeklyKinds = ['spare','consumable','tool','net_general','general','safety','review'];
+const weeklyNorm = v => String(v ?? '').normalize('NFKC').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\u200c\u200d]/g,' ').replace(/\s+/g,' ').trim().toLowerCase();
+const weeklyKey = v => weeklyNorm(v).replace(/\s/g,'');
+const weeklyHash = v => crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
+function weeklyInput(input) {
+  const date=String(input?.date||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>new Date().toISOString().slice(0,10))throw coded(422,'WEEKLY_INVALID_DATE');
+  if(!Array.isArray(input.rows)||!input.rows.length||input.rows.length>10000)throw coded(422,'WEEKLY_INVALID_ROWS');
+  const rows=input.rows.map(r=>{
+    const code=String(r.code??'').trim(),name=String(r.name??'').trim(),unit=String(r.unit??'').trim();
+    const q=String(r.qty??'').trim();
+    if(!code||code.length>100||!name||name.length>500||!unit||unit.length>50||!/^\d+(?:\.\d{1,3})?$/.test(q)||!Number.isFinite(Number(q))||Number(q)>1e12)throw coded(422,'WEEKLY_INVALID_ROW');
+    const proposal=weeklyKinds.includes(r.kind)?{kind:r.kind,reason:String(r.reason||'Imported review suggestion').slice(0,500)}:require('./mro-service').classify(name);
+    return {code,name,unit,qty:Number(q),kind:proposal.kind,reason:proposal.reason,key:weeklyKey(code),equipmentHint:String(r.equipmentHint||'').slice(0,200),nodeHint:String(r.nodeHint||'').slice(0,200),linkReason:String(r.linkReason||'').slice(0,500)};
+  });
+  return {date,rows};
+}
+async function weeklyPlan(client,input){
+  const {date,rows}=weeklyInput(input);
+  const fileHash=weeklyHash(rows.map(({code,name,unit,qty})=>[code,name,unit,qty]).sort((a,b)=>a[0].localeCompare(b[0])));
+  const duplicate=await client.query("SELECT 1 FROM audit_x WHERE action='weekly-inventory-import' AND mod='inventory' AND entity=$1 LIMIT 1",[fileHash]);
+  if(duplicate.rows.length)throw coded(409,'WEEKLY_IDENTICAL_REPORT_ALREADY_IMPORTED');
+  const history=await client.query("SELECT entity,note FROM audit_x WHERE action='weekly-inventory-import' AND mod='inventory' ORDER BY t DESC LIMIT 1");
+  const previousDate=history.rows[0]?.note?.match(/^WEEKLY (\d{4}-\d{2}-\d{2})\b/)?.[1]||null;
+  if(previousDate&&date<=previousDate)throw coded(409,'WEEKLY_DATE_ALREADY_IMPORTED_OR_OLDER');
+  const itemRows=(await client.query('SELECT id,code,name,unit,stock,price,ext,row_version,deleted_at FROM items ORDER BY id')).rows;
+  const balances=(await client.query('SELECT item_id,location_id,on_hand,reserved,row_version FROM item_balances ORDER BY item_id,location_id')).rows;
+  const byKey=new Map(), byItem=new Map(), counts=new Map();
+  for(const x of itemRows){const k=weeklyKey(x.code);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(x);}
+  for(const x of balances){if(!byItem.has(x.item_id))byItem.set(x.item_id,[]);byItem.get(x.item_id).push(x);}
+  for(const r of rows)counts.set(r.key,(counts.get(r.key)||0)+1);
+  const plan=rows.map(r=>{
+    const matches=byKey.get(r.key)||[], item=matches.length===1?matches[0]:null;
+    const b=item?(byItem.get(item.id)||[]):[];
+    const current=b.reduce((s,x)=>s+Number(x.on_hand),0), reserved=b.reduce((s,x)=>s+Number(x.reserved),0);
+    let status='ready',reason='';
+    if(counts.get(r.key)>1)reason='DUPLICATE_SOURCE_CODE';
+    else if(matches.length>1)reason='AMBIGUOUS_EXISTING_CODE';
+    else if(item?.deleted_at)reason='ARCHIVED_ITEM';
+    else if(item&&weeklyNorm(item.unit)!==weeklyNorm(r.unit))reason='UNIT_CONFLICT';
+    else if(item&&weeklyNorm(item.name)!==weeklyNorm(r.name))reason='DESCRIPTION_CONFLICT';
+    else if(b.some(x=>x.location_id!=='loc-main'))reason='MULTI_LOCATION_REVIEW';
+    else if(item&&!b.length&&Number(item.stock)!==0)reason='LEGACY_STOCK_WITHOUT_LEDGER';
+    else if(r.qty<reserved)reason='RESERVED_STOCK_CONFLICT';
+    else if(Math.abs((r.qty-current)*1000-Math.round((r.qty-current)*1000))>0.0001)reason='PRECISION_CONFLICT';
+    if(reason)status='blocked';else if(!item)status='new';else if(Math.abs(r.qty-current)>0.0000001)status='change';else status='same';
+    return {...r,status,blockReason:reason,id:item?.id||null,oldCode:item?.code||null,oldName:item?.name||null,oldUnit:item?.unit||null,version:item?String(item.row_version):null,current,reserved,delta:Math.round((r.qty-current)*1000)/1000,legacyStock:item?Number(item.stock):0,classification:item?.ext?.mro?.kind||null,balanceVersions:b.map(x=>[x.location_id,String(x.row_version),String(x.on_hand),String(x.reserved)])};
+  });
+  const summary={total:plan.length,new:0,change:0,same:0,blocked:0,missing:itemRows.filter(x=>!x.deleted_at&&!counts.has(weeklyKey(x.code))).length};
+  for(const p of plan)summary[p.status]++;
+  return {date,summary,rows:plan,token:weeklyHash({date,plan,previousDate}),fileHash};
+}
+async function weeklyPreview(pool,input){const c=await pool.connect();try{await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');const result=await weeklyPlan(c,input);await c.query('COMMIT');return result;}catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}}
+async function weeklyApply(pool,user,input,dryRun=false){
+  if(input?.confirm!==true||typeof input.token!=='string')throw coded(422,'WEEKLY_CONFIRM_REQUIRED');
+  return withTransaction(pool,async c=>{
+    await c.query("SET LOCAL lock_timeout='8s'");
+    // Lock the snapshot tables against concurrent stock and classification writes.
+    await c.query('LOCK TABLE items, item_balances IN SHARE ROW EXCLUSIVE MODE');
+    const plan=await weeklyPlan(c,input);
+    if(plan.token!==input.token)throw coded(409,'WEEKLY_PREVIEW_STALE');
+    if(plan.summary.blocked&&input.skipBlocked!==true)throw coded(409,'WEEKLY_BLOCKED_ROWS_REQUIRE_CONFIRMATION');
+    const location=await lockLocation(c,'loc-main');
+    const warehouse=(await c.query('SELECT id,active,deleted_at FROM warehouses WHERE id=$1',[location.warehouse_id])).rows[0];
+    if(!warehouse||!warehouse.active||warehouse.deleted_at)throw coded(409,'WEEKLY_WAREHOUSE_INACTIVE');
+    let created=0,adjusted=0,classified=0,proposed=0;
+    for(const p of plan.rows){
+      if(p.status==='blocked')continue;
+      let item;
+      if(p.status==='new'){
+        item=(await c.query(`INSERT INTO items(id,code,name,unit,stock,min_stock,price,cat,ext) VALUES($1,$2,$3,$4,0,0,0,'عمومی','{}'::jsonb) RETURNING *`,[crypto.randomUUID(),p.code,p.name,p.unit])).rows[0];created++;
+      }else item=await lockItem(c,p.id,p.version);
+      const old=item;
+      if(p.delta!==0||p.status==='new'){
+        const balance=await lockBalance(c,item.id,location.id);
+        if(Number(balance.on_hand)!==p.current||Number(balance.reserved)!==p.reserved)throw coded(409,'WEEKLY_BALANCE_CHANGED');
+        if(p.delta!==0){
+          await writeBalance(c,item.id,location.id,p.qty,p.reserved);
+          item=await refreshItem(c,item,user.id,Number(item.price)||0);
+          await insertLedger(c,{movement:p.delta>0?'receipt':'issue',itemId:item.id,locationId:location.id,warehouseId:location.warehouse_id,qty:Math.abs(p.delta),unitCost:Number(item.price)||0,userId:user.id,note:`WEEKLY ${plan.date} | snapshot reconciliation | ${plan.fileHash.slice(0,16)}`});adjusted++;
+        }
+      }
+      // Preserve ALL previous human approvals; proposal metadata is separate.
+      if(!item.ext?.mro?.kind||p.equipmentHint){
+        const proposal={kind:p.kind,reason:p.reason,source:'weekly-review',date:plan.date};
+        const ext={...(item.ext&&typeof item.ext==='object'&&!Array.isArray(item.ext)?item.ext:{})};
+        if(p.equipmentHint)ext.mroLinkProposal={equipment:p.equipmentHint,node:p.nodeHint,reason:p.linkReason,date:plan.date,source:'weekly-review',status:'review'};
+        if(!item.ext?.mro?.kind){ext.mroProposal=proposal;
+        if(input.approveClasses===true&&p.kind!=='review'){
+          ext.mro={kind:p.kind,approvedBy:user.id,approvedAt:new Date().toISOString(),source:'human-confirmed',note:p.reason};classified++;
+        }else proposed++;}
+        item=(await c.query('UPDATE items SET ext=$2::jsonb,row_version=row_version+1,updated_at=now(),updated_by=$3 WHERE id=$1 RETURNING *',[item.id,JSON.stringify(ext),user.id])).rows[0];
+      }
+      if(p.status==='new'||p.delta!==0||item.row_version!==old.row_version)await audit(c,user,'weekly-item-reconcile','inventory',item.id,p.status==='new'?null:old,item,`WEEKLY ${plan.date}`);
+    }
+    const result={mode:dryRun?'WEEKLY_TEST_ROLLED_BACK':'WEEKLY_IMPORT_COMMITTED',date:plan.date,created,adjusted,classified,proposed,skipped:plan.summary.blocked,missingUntouched:plan.summary.missing,fileHash:plan.fileHash,sourceName:String(input.sourceName||'').slice(0,200),blockedRows:plan.rows.filter(p=>p.status==='blocked').map(p=>({code:p.code,reason:p.blockReason}))};
+    await audit(c,user,'weekly-inventory-import','inventory',plan.fileHash,null,result,`WEEKLY ${plan.date}`);
+    return result;
+  },dryRun);
+}
+module.exports.weeklyPreview=weeklyPreview;
+module.exports.weeklyApply=weeklyApply;

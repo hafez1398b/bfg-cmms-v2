@@ -5,6 +5,7 @@ const { Pool } = require('pg');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const { createFactoryExplorer } = require('./server/factory-explorer');
 const { createEquipmentRouter } = require('./server/equipment-routes');
 const { createNotificationRouter } = require('./server/notification-routes');
 const { createSecurity } = require('./server/security');
@@ -20,7 +21,25 @@ const { createModuleService } = require('./server/module-service');
 const { createModuleRouter, createModuleGate } = require('./server/module-routes');
 const { createGenericDataHandlers } = require('./server/generic-data');
 const { createUserRouter } = require('./server/user-routes');
+const { createSupplierRouter } = require('./server/supplier-routes');
 require('dotenv').config();
+
+const seleneEnv = require('dotenv').parse(
+    require('fs').readFileSync('/app/selene-ai.env')
+);
+
+for (const key of [
+    'DEEPSEEK_API_KEY',
+    'DEEPSEEK_BASE_URL',
+    'DEEPSEEK_MODEL',
+    'GEMINI_API_KEY',
+    'GEMINI_BASE_URL',
+    'GEMINI_MODEL'
+]) {
+    if (seleneEnv[key]) {
+        process.env[key] = seleneEnv[key];
+    }
+}
 
 const app = express();
 const server = http.createServer(app);
@@ -131,11 +150,13 @@ app.use('/api/users', createUserRouter({ pool, authenticateToken, hasPermission 
 // collection cannot trigger module-state or domain-data queries.
 app.use('/api', createModuleGate({ pool, sessions, service: moduleService }));
 
+app.use('/api/factory-explorer', createFactoryExplorer({pool,security,authenticateToken}));
+app.use('/api/suppliers', createSupplierRouter({pool,security}));
 app.use('/api/equipment', createEquipmentRouter({ pool, io, authenticateToken, aiRegistry: aiProviders, security, requestStorageDir:process.env.REQUEST_ATTACHMENT_DIR || path.join(__dirname, 'storage', 'request-files') }));
-app.use('/api', createMaintenanceRouter({ pool, security, requestStorageDir:process.env.REQUEST_ATTACHMENT_DIR || path.join(__dirname, 'storage', 'request-files') }));
-app.use('/api', createInventoryRouter({ pool, security, storageDir: process.env.ATTACHMENT_DIR || path.join(__dirname, 'storage', 'work-order-files') }));
+app.use('/api', createMaintenanceRouter({ pool, security, moduleService, requestStorageDir:process.env.REQUEST_ATTACHMENT_DIR || path.join(__dirname, 'storage', 'request-files') }));
+app.use('/api', createInventoryRouter({ pool, security, aiRegistry:aiProviders, storageDir: process.env.ATTACHMENT_DIR || path.join(__dirname, 'storage', 'work-order-files') }));
 app.use('/api/notifications', createNotificationRouter({ pool, authenticateToken, authorize }));
-app.use('/api/ai', createAIRouter({ pool, authenticateToken, authorize, hasPermission, registry:aiProviders }));
+app.use('/api/ai', createAIRouter({ pool, authenticateToken, authorize, registry:aiProviders }));
 
 // SPA fallback keeps bookmarkable Equipment Detail URLs refresh-safe.
 app.get('/equipment/:equipmentKey', (_req, res) => {

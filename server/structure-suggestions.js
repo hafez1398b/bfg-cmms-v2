@@ -143,7 +143,7 @@ async function searchInventoryItems({ pool, security, user, query, limit = 50 })
   if (!allowed) throw coded(403, 'PERMISSION_DENIED');
   const q = cleanText(query, 120);
   const values = [];
-  const filters = ['i.deleted_at IS NULL'];
+  const filters = ['i.deleted_at IS NULL', "i.ext->'mro'->>'kind'='spare'"];
   if (q) {
     values.push(`%${q}%`);
     const index = values.length;

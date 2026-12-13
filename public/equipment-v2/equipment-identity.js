@@ -112,6 +112,9 @@
     table.grid{width:100%;border-collapse:collapse;font-size:10.5px}
     table.grid th,table.grid td{border:1px solid #9ab;padding:5px 7px;text-align:right;vertical-align:top}
     table.grid th{background:#eef3f8;font-size:10px}
+    [data-print-section="historical"] td:first-child,[data-print-section="maintenance"] td:first-child{overflow-wrap:anywhere;direction:ltr}
+    [data-print-section="historical"] table,[data-print-section="maintenance"] table{font-size:9.5px}
+    [data-print-section="historical"] td,[data-print-section="maintenance"] td{overflow-wrap:anywhere;padding:4px}
     table.fields td.k{width:16%;background:#f6f9fc;font-weight:700;color:#345}
     table.fields td.v{width:34%}
     .na{color:#889}
@@ -120,11 +123,28 @@
     .foot .link{direction:ltr;font-size:8.5px;word-break:break-all}
     .signatures{display:flex;gap:14px;margin-top:16px}
     .signatures div{flex:1;border:1px dashed #9ab;border-radius:8px;padding:8px;min-height:52px;font-size:9.5px;color:#456}
-    @media print{body{padding:0}.noprint{display:none}.sheet{page-break-after:always}.sheet:last-child{page-break-after:auto}}
+    @page{@bottom-center{content:counter(page) " / " counter(pages)}}
+    .equipment-photo{display:block;max-width:100%;max-height:160mm;object-fit:contain}
+    @media print{thead{display:table-header-group}tr{break-inside:avoid}h3{break-after:avoid}body{padding:0}.noprint{display:none}.sheet{page-break-after:always}.sheet:last-child{page-break-after:auto}}
     .noprint{margin:0 auto 12px;max-width:186mm;text-align:left}
     .noprint button{font:inherit;padding:7px 16px;border-radius:8px;border:1px solid #10202f;background:#10202f;color:#fff;cursor:pointer}
   `;
 
+  const printSections={profile:'مشخصات و شرح عملکرد',structure:'ساختار تجهیز',maintenance:'نگهداری و ایمنی',
+    historical:'سوابق تاریخی نت',spares:'قطعات یدکی',documents:'اسناد و مدارک',calibrations:'سوابق کالیبراسیون',photo:'تصویر تجهیز',signatures:'محل تأیید'};
+  function printTable(title,headers,rows){
+    return `<section><h3>${esc(title)}</h3>${rows.length?`<table class="grid">
+      <thead><tr>${headers.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(row=>`<tr>${row.map(value=>`<td>${shown(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+      :`<p>${NOT_RECORDED}</p>`}</section>`;
+  }
+
+  function historicalSection(h){
+    if(h==null)return '<h3>سوابق تاریخی نت</h3><p class="na">دریافت سوابق تاریخی ناموفق یا غیرمجاز است؛ این وضعیت به معنی صفر سابقه نیست.</p>';
+    const direct=Array.isArray(h.direct)?h.direct:[],group=Array.isArray(h.group)?h.group:[];
+    const headers=['شناسه / نسخه','تاریخ','فعالیت','مجری','نتیجه','قطعه','شرح اقدام'];
+    return `<h3>سوابق تاریخی نت</h3><p class="muted">مستقیم: ${esc(direct.length)} | OK: ${esc(h.ok)} | NOK: ${esc(h.nok)} | گروهی مرتبط: ${esc(group.length)} | تاریخ دریافت: ${shown(h.asOf)}. NOK به معنای رخداد مستقل خرابی نیست.</p>${printTable('سوابق مستقیم',headers,direct)}${group.length?'<p class="muted">سوابق گروهی فقط به مجموعه مربوط هستند و تعمیر قطعی این تجهیز محسوب نمی‌شوند.</p>'+printTable('سوابق گروهی مرتبط',headers,group):''}`;
+  }
   // The A4 sheet markup, shared by the single print document, the batch document and the
   // in-app passport route. model: {asset, labels:{status,operationalStatus,installDate},
   // spares:{state,rows}, link, qr, printedBy, printedAt, companyName, logo}
@@ -137,6 +157,7 @@
       const left=rows[index],right=rows[index+1]||[null,null];
       fieldRows.push(`<tr><td class="k">${esc(left[0])}</td><td class="v">${shown(left[1])}</td><td class="k">${right[0]?esc(right[0]):''}</td><td class="v">${right[0]?shown(right[1]):''}</td></tr>`);
     }
+    const visible=key=>!m.sections||m.sections.includes(key);
     const company=text(m.companyName)||COMPANY_DEFAULT;
     const logo=m.logo?`<img src="${esc(m.logo)}" alt="">`:'';
     const qr=m.qr?`<div class="qrbox"><div class="frame">${m.qr}</div><small>اسکن = پرونده دیجیتال تجهیز</small></div>`:'';
@@ -146,12 +167,18 @@
     ${qr}
   </div>
   <div class="title"><h2>شناسنامه تجهیز</h2><span class="code">${esc(a.code||'')}</span></div>
-  <table class="grid fields"><tbody>${fieldRows.join('')}</tbody></table>
-  ${sparesSection(m.spares)}
-  <div class="signatures"><div>تهیه و تأیید مسئول تجهیز:</div><div>تأیید مدیر نگهداری و تعمیرات:</div></div>
+  ${visible('profile')?`<section data-print-section="profile"><table class="grid fields"><tbody>${fieldRows.join('')}</tbody></table></section>`:''}
+  ${visible('structure')&&m.structure?`<div data-print-section="structure">${printTable('ساختار تجهیز',['سطح','کد','نام'],m.structure)}</div>`:''}
+  ${visible('maintenance')?`<div data-print-section="maintenance">${m.maintenance===null?'<h3>نگهداری و ایمنی</h3><p class="na">دریافت برنامه PM ناموفق یا غیرمجاز است.</p>':printTable('نگهداری و ایمنی',['کد','فعالیت','وضعیت','تناوب','مسئول','ارجاع سیستمی','سررسید','ایمنی'],m.maintenance||[])}</div>`:''}
+  ${visible('historical')?`<div data-print-section="historical">${historicalSection(m.historical)}</div>`:''}
+  ${visible('spares')?`<div data-print-section="spares">${sparesSection(m.spares)}</div>`:''}
+  ${visible('documents')?`<div data-print-section="documents">${m.documents===null?'<p class="na">دریافت مدارک ناموفق یا غیرمجاز است.</p>':printTable('اسناد و مدارک',['کد','عنوان','نسخه','اعتبار'],m.documents||[])}</div>`:''}
+  ${visible('calibrations')?`<div data-print-section="calibrations">${m.calibrations===null?'<p class="na">دریافت سوابق کالیبراسیون ناموفق یا غیرمجاز است.</p>':printTable('سوابق کالیبراسیون و بازرسی',['ابزار/محل','کد','نتیجه','تاریخ','سررسید','گواهی','مدرک'],m.calibrations||[])}</div>`:''}
+  ${visible('photo')&&m.photo?`<section data-print-section="photo"><h3>تصویر تجهیز</h3><img class="equipment-photo" src="${esc(m.photo)}" alt="تصویر تجهیز"></section>`:''}
+  ${visible('signatures')?`<div class="signatures" data-print-section="signatures"><div>تهیه و تأیید مسئول تجهیز</div><div>تأیید مدیر نگهداری و تعمیرات</div></div>`:''}
   <div class="foot">
     <span>تاریخ چاپ: ${shown(m.printedAt)} · چاپ‌کننده: ${shown(m.printedBy)}</span>
-    <span>منبع داده: PostgreSQL — مقدار ثبت‌نشده حدس زده نمی‌شود.</span>
+    ${m.updatedAt?`<span>آخرین به‌روزرسانی ${shown(m.updatedAt)}</span>`:''}
     <span class="link">${esc(m.link||'')}</span>
   </div>
 </div>`;
@@ -208,5 +235,5 @@ ${body}
 </body></html>`;
   }
 
-  return {NOT_RECORDED,dossierLink,passportLink,qrSvg,identityRows,identitySheetHtml,identityCardHtml,identityBatchHtml,qrLabelHtml,labelsSheetHtml};
+  return {NOT_RECORDED,printSections,dossierLink,passportLink,qrSvg,identityRows,identitySheetHtml,identityCardHtml,identityBatchHtml,qrLabelHtml,labelsSheetHtml};
 });

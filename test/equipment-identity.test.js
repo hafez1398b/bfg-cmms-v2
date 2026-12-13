@@ -128,7 +128,8 @@ test('D4 print: critical spare rows come only from real links and everything is 
 /* ---------- UI wiring inside the real dossier module ---------- */
 
 function uiHarness({ sparesBehavior = null, getBehavior = null, popupBlocked = false } = {}) {
-  const content = { innerHTML: '' }, detailBody = { innerHTML: '' };
+  let passportClick;
+  const content = { innerHTML: '', querySelector: selector => selector === '[data-print-passport]' ? { addEventListener(event, fn) { if (event === 'click') passportClick = fn; } } : null, querySelectorAll: selector => selector === '.eqv2-passport-toolbar input:checked' ? [{value:'profile'}] : [] }, detailBody = { innerHTML: '' };
   const printWindow = {
     html: '', printed: 0, focused: 0,
     document: {
@@ -191,7 +192,7 @@ function uiHarness({ sparesBehavior = null, getBehavior = null, popupBlocked = f
   vm.runInContext(read('public/equipment-v2/equipment-identity.js'), context);
   vm.runInContext(read('public/equipment-v2/equipment-v2.js'), context);
   Object.assign(context.EQV2, { detail: true, detailKey: 'B1P01', detailId: asset.id, tab: 'technical' });
-  return { context, content, detailBody, printWindow, calls, toasts, modals, asset };
+  return { context, content, detailBody, printWindow, calls, toasts, modals, asset, clickPassportPrint: () => { assert.equal(typeof passportClick, 'function'); passportClick(); } };
 }
 
 test('D4 UI: QR and print are independent header actions and the dossier keeps exactly eleven tabs', async () => {
@@ -294,7 +295,12 @@ test('D4 passport: openPassport renders the real sheet in-app and a denied fetch
   assert.match(h.content.innerHTML, /eqv2-passport-sheet/);
   assert.match(h.content.innerHTML, /شناسنامه تجهیز/);
   assert.match(h.content.innerHTML, /B1P01/);
-  assert.match(h.content.innerHTML, /eqv2PrintIdentity\('b1-eq-p01'\)/);
+  assert.match(h.content.innerHTML, /data-print-passport/);
+  h.clickPassportPrint();
+  assert.equal(h.printWindow.printed, 1);
+  assert.match(h.printWindow.html, /data-print-section="profile"/);
+  assert.doesNotMatch(h.printWindow.html, /data-print-section="spares"/);
+  assert.deepEqual(h.calls.get, ['B1P01'], 'printing uses already fetched real model');
   const denied = uiHarness({ getBehavior: () => { throw Object.assign(new Error('PERMISSION_DENIED'), { payload: { error: 'PERMISSION_DENIED' } }); } });
   await denied.context.eqv2OpenPassport('B1P01');
   assert.match(denied.content.innerHTML, /شناسنامه تجهیز دریافت نشد/);

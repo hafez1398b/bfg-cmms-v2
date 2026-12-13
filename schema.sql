@@ -1805,38 +1805,47 @@ ALTER TABLE selene_action_confirmations ADD COLUMN IF NOT EXISTS draft_version b
 ALTER TABLE selene_action_confirmations ADD COLUMN IF NOT EXISTS state_hash text;
 ALTER TABLE audit_x ADD COLUMN IF NOT EXISTS review jsonb;
 COMMIT;
--- Dossier-linked source documents. Uploads are private, content-addressed files; this migration
--- stores only metadata and approval state. No asset rows or existing documents are backfilled.
 BEGIN;
-
-CREATE TABLE IF NOT EXISTS equipment_source_documents (
+CREATE TABLE IF NOT EXISTS dossier_documents (
   id UUID PRIMARY KEY,
-  equipment_id TEXT NOT NULL REFERENCES assets(id) ON DELETE RESTRICT,
-  sha256 TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+  equipment_id TEXT NOT NULL REFERENCES assets(id),
+  target_id TEXT REFERENCES assets(id),
+  code TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version > 0),
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  description TEXT,
+  validity TEXT NOT NULL CHECK (validity IN ('unverified','valid','obsolete')),
   original_name TEXT NOT NULL,
-  storage_key TEXT NOT NULL UNIQUE,
-  extension TEXT NOT NULL,
-  document_type TEXT NOT NULL CHECK (document_type IN ('markdown','excel','image','manual','bom','engineering_model')),
-  mime_type TEXT NOT NULL,
-  revision TEXT,
-  byte_size BIGINT NOT NULL CHECK (byte_size > 0),
-  approval_status TEXT NOT NULL DEFAULT 'pending_review' CHECK (approval_status IN ('pending_review','approved','rejected')),
-  row_version BIGINT NOT NULL DEFAULT 1 CHECK (row_version >= 1),
-  uploader_id TEXT NOT NULL REFERENCES users(id),
-  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  reviewed_by TEXT REFERENCES users(id),
-  reviewed_at TIMESTAMPTZ,
-  approved_by TEXT REFERENCES users(id),
-  approved_at TIMESTAMPTZ,
-  review_note TEXT,
-  UNIQUE(equipment_id, sha256),
-  CHECK ((approval_status='approved' AND approved_by IS NOT NULL AND approved_at IS NOT NULL)
-      OR approval_status<>'approved')
+  media_type TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  body BYTEA NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 12582912),
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(equipment_id,code,version)
 );
+CREATE INDEX IF NOT EXISTS dossier_documents_equipment_newest ON dossier_documents(equipment_id,created_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_equipment_source_documents_equipment
-  ON equipment_source_documents(equipment_id, uploaded_at DESC, id);
-CREATE INDEX IF NOT EXISTS idx_equipment_source_documents_approved
-  ON equipment_source_documents(equipment_id, approval_status, document_type, uploaded_at DESC);
+CREATE TABLE IF NOT EXISTS dossier_records (
+  id UUID PRIMARY KEY,
+  equipment_id TEXT NOT NULL REFERENCES assets(id),
+  target_id TEXT REFERENCES assets(id),
+  kind TEXT NOT NULL CHECK (kind IN ('measurement','calibration','risk')),
+  recorded_at TIMESTAMPTZ NOT NULL,
+  evidence_id UUID REFERENCES dossier_documents(id),
+  details JSONB NOT NULL CHECK (jsonb_typeof(details)='object'),
+  row_version INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS dossier_records_equipment_history ON dossier_records(equipment_id,kind,recorded_at DESC);
 
+CREATE TABLE IF NOT EXISTS dossier_lifecycle (
+  equipment_id TEXT PRIMARY KEY REFERENCES assets(id),
+  details JSONB NOT NULL CHECK (jsonb_typeof(details)='object'),
+  row_version INTEGER NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 COMMIT;

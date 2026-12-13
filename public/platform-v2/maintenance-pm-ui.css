@@ -16,3 +16,33 @@
 .pm-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .pm-error{display:flex;gap:12px;align-items:center;justify-content:space-between;color:var(--red)}
 @media(max-width:620px){.pm-due-panel{grid-template-columns:1fr}.pm-due-panel small{grid-column:auto}.pm-form-grid{grid-template-columns:1fr}.pm-toolbar .muted{width:100%;margin:0}}
+
+.pm-checkpoint { border: 1px solid var(--border); border-radius: 8px; padding: .75rem; margin-block: .75rem; }
+.pm-checkpoint legend { padding-inline: .35rem; }
+.pm-schedule { padding: 1rem; margin-block: .8rem; }
+.pm-schedule summary { cursor: pointer; font-weight: 700; }
+.pm-schedule form { margin-block: .8rem; }
+.pm-calendar { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: .6rem; }
+
+@media print {
+  body:has(.pm-report-output) #content > :not(.pm-schedule),
+  body:has(.pm-report-output) #sidebar,
+  .pm-schedule > summary, .pm-schedule > form, .pm-report-actions { display: none !important; }
+  .pm-report-output { color: #000; background: #fff; }
+  .pm-report-output .pm-occurrence-card { break-inside: avoid; }
+}
+
+.planning-toolbar,.planning-controls,.planning-card-head {
+  display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;
+}
+.planning-toolbar {margin-block-end:1rem}
+.planning-toolbar label {display:flex;align-items:center;gap:.35rem}
+.planning-toolbar select,.planning-controls input {width:auto;min-width:8rem}
+.planning-grid {display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
+.planning-day .planning-day-cards {display:grid;gap:.65rem}
+.planning-day h3 {margin-block-end:.55rem}
+.planning-grid.planning-day {grid-template-columns:1fr}
+.planning-grid.planning-day .planning-day-cards {grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
+.planning-card {padding:.75rem;min-height:100%;border:1px solid var(--border);border-radius:.65rem;background:var(--surface-2)}
+.planning-card h4 {margin:.55rem 0;overflow-wrap:anywhere}
+.planning-card p {margin-block:.3rem}

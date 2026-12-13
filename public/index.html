@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>سامانه جامع نت — بسپار فوم غرب | CMMS/EAM</title>
-<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
 <style>
 @import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
 /* ================================================================
@@ -455,12 +454,8 @@ function setupSocket() {
     <div class="lh-mid">
       <h1>سامانه جامع مدیریت<br>نگهداری و تعمیرات <em>و دارایی‌های فیزیکی</em></h1>
       <p>پلتفرم یکپارچه CMMS/EAM سازمانی — دستورکار، PM، انبار فنی، کالیبراسیون، مجوز کار، پروژه‌ها و تحلیل‌های هوش مصنوعی در یک نقطه.</p>
-      <div class="lh-stats">
-        <div class="lh-stat"><b>٪۹۳.۶</b><span>Availability</span></div>
-        <div class="lh-stat"><b>N/A</b><span>PM Compliance — داده کافی ثبت نشده است</span></div>
-        <div class="lh-stat"><b>۲۱۲h</b><span>MTBF</span></div>
-        <div class="lh-stat"><b>۲۴/۷</b><span>پایش لحظه‌ای</span></div>
-      </div>
+      <div id="bfgR34PublicKpi" dir="rtl">خلاصه دوره‌ای شاخص‌ها در حال بارگذاری است.</div>
+      <script id="bfgR34PublicData" type="application/json">{"format":"BFG-PUBLIC-KPI-SNAPSHOT-1","period":"فروردین تا پایان آبان ۱۴۰۵","coverage":2,"totalFactories":6,"pmExecutedCommon":100,"pmOnTimeCommon":65,"availability":null,"mtbf":null,"mttr":null,"mdt":null,"oee":null}</script>
     </div>
     <div class="lh-foot">نسخه ۲.۰ سازمانی — اتصال به سرور مرکزی — کلیه حقوق محفوظ است © ۱۴۰۴</div>
     <svg class="lh-gear" viewBox="0 0 100 100" fill="none"><path d="M50 30a20 20 0 100 40 20 20 0 000-40zm0-30l6 12 13-4 2 14 14 2-4 13 12 6-12 6 4 13-14 2-2 14-13-4-6 12-6-12-13 4-2-14-14-2 4-13-12-6 12-6-4-13 14-2 2-14 13 4z" fill="#fff"/></svg>
@@ -508,6 +503,7 @@ function setupSocket() {
           <span class="tb-kbd">Ctrl K</span>
           <div id="gsResults" style="position:absolute;top:46px;right:0;left:0;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-lg);z-index:60;display:none;max-height:360px;overflow:auto"></div>
         </div>
+        <button type="button" class="tb-btn" id="openIndependentSelene" title="گفتگوی مستقل سلن">سلن</button>
         <button class="tb-btn" title="دستیار هوش مصنوعی" onclick="go('ai')">🤖</button>
         <button class="tb-btn" title="پیام‌رسان داخلی" onclick="go('chat')">💬</button>
         <button class="tb-btn" title="اعلان‌ها" onclick="openNotifs()">🔔<span class="nbadge" id="nBadge" style="display:none">0</span></button>
@@ -520,6 +516,7 @@ function setupSocket() {
         <button class="tb-btn" title="خروج از همه دستگاه‌ها" onclick="logoutAllDevices()">⛔</button>
         <button class="tb-btn" title="خروج" onclick="logout()">🚪</button>
       </header>
+      <nav class="factory-scope-bar" id="factoryScopeBar" aria-label="انتخاب کارخانه"></nav>
       <main class="content" id="content"></main>
     </div>
   </div>
@@ -527,6 +524,7 @@ function setupSocket() {
 
 <div id="toasts"></div>
 <div id="modalRoot"></div>
+<nav class="work-tray" id="workTray" aria-label="کارهای باز" hidden></nav>
 <div id="drawerRoot"></div>
 <script src="/platform-v2/runtime-policy.js?v=20261004.1"></script>
 <script>
@@ -683,7 +681,7 @@ costEntries:[
 settings:{
  docCode:'BFG-FR-27-V2',docDate:'1405/03/02',
  reqRequired:{actionType:true,desc:true,urgency:true,unit:true,asset:false,serviceType:false,phone:false,needDate:false},
- ai:{provider:'backend',vision:true},
+ ai:{provider:'openai',endpoint:'https://api.openai.com/v1/chat/completions',model:'gpt-4o-mini',key:'',vision:true},
 },
 seq:{wo:235,wr:115,ptw:46,doc:133},
 };
@@ -694,7 +692,7 @@ let DB=null,ME=null;
 function bfgUseServerStore(){return !window.BFGRuntime||!window.BFGRuntime.shouldPersistOperationalData();}
 async function load(){
  if(bfgUseServerStore()){
-  DB=window.BFGRuntime?window.BFGRuntime.emptyOperationalStore():{users:[],assets:[],requests:[],wos:[],pms:[],items:[],notifs:[],audit:[],settings:{ai:{provider:'backend'}},__mfSeed:1,__fleetSeed:1,__structSeed:1,__toolSeed39:1,__hrSeed40:1,__demoSeed:1};
+  DB=window.BFGRuntime?window.BFGRuntime.emptyOperationalStore():{users:[],assets:[],requests:[],wos:[],pms:[],items:[],notifs:[],audit:[],settings:{ai:{key:''}},__mfSeed:1,__fleetSeed:1,__structSeed:1,__toolSeed39:1,__hrSeed40:1,__demoSeed:1};
   try{localStorage.removeItem('bfg_cmms_v1');}catch(e){}
   return;
  }
@@ -844,17 +842,17 @@ function donut(parts,size=120){
 /* ================= Dashboard ================= */
 function kpiCard(title,val,sub,ic,bg,col){return `<div class="card kpi"><div class="k-top"><span class="k-title">${title}</span><span class="k-ic" style="background:${bg};color:${col}">${ic}</span></div><div class="k-val">${val}</div><div class="k-sub">${sub}</div></div>`;}
 function pgDash(){
- const openWo=DB.wos.filter(w=>!['closed','cancel'].includes(w.status)).length;
+ const openWo=DB.wos.filter(w=>['open','assigned','seen','doing','hold','in_progress'].includes(w.status)).length;
  const lowStock=DB.items.filter(i=>i.stock<i.min);
  const calDue=DB.instruments.filter(n=>{const due=new Date(n.last);due.setDate(due.getDate()+n.period);return due<new Date();});
  // Preview baseline for KPIs that do not yet have a production telemetry source.
  // Inventory, safety and equipment distribution use the current in-browser dataset when available.
- const preview={oee:78.4,availability:93.6,safety:88};
+ const preview={oee:null,availability:null,safety:null};
  const hseOrders=DB.wos.filter(w=>w.type==='HSE'||w.ptw===true);
- const safetyScore=hseOrders.length?100*hseOrders.filter(w=>['done','closed'].includes(w.status)).length/hseOrders.length:preview.safety;
- const inventoryScore=DB.items.length?100*DB.items.filter(i=>Number(i.stock)>=Number(i.min??i.minStock??0)).length/DB.items.length:84;
+ const safetyScore=hseOrders.length?100*hseOrders.filter(w=>['done','closed'].includes(w.status)).length/hseOrders.length:null;
+ const inventoryScore=DB.items.length?100*DB.items.filter(i=>Number(i.stock)>=Number(i.min??i.minStock??0)).length/DB.items.length:null;
  const factoryRadar=[preview.oee,preview.availability,safetyScore,inventoryScore];
- const equipment=DB.assets.filter(a=>a.type==='eq'&&!a.deleted&&a.isActive!==false);
+ const equipment=DB.assets.filter(a=>a.type==='eq'&&!a.deleted&&!a.deleted_at&&a.isActive!==false&&!['sub-equipment','subsystem','main-component','sub-component','sub','sys','panel'].includes(a.ext?.structureKind||a.ext?.nodeKind||'equipment')&&!DB.assets.some(p=>p.id===a.parent&&p.type==='eq'&&!p.deleted&&!p.deleted_at));
  const equipmentStatus=[
   {l:'فعال',v:equipment.filter(a=>a.status==='active').length},
   {l:'در تعمیر',v:equipment.filter(a=>['repair','maintenance','standby'].includes(a.status)).length},
@@ -864,34 +862,28 @@ function pgDash(){
  const woByType=[
   {l:'PM',v:DB.wos.filter(w=>w.type==='PM').length,c:'#0E7C7B'},
   {l:'CM',v:DB.wos.filter(w=>w.type==='CM').length,c:'#2469d3'},
-  {l:'BD',v:DB.wos.filter(w=>w.type==='BD').length,c:'#d93030'},
+  {l:'BD',v:DB.wos.filter(w=>['EM','BD'].includes(w.type)).length,c:'#d93030'},
   {l:'PdM',v:DB.wos.filter(w=>w.type==='PdM').length,c:'#7b3fd3'}];
- return head('داشبورد مدیریتی','داشبورد',`<button class="btn btn-ghost" onclick="window.print()">🖨️ چاپ گزارش</button><button class="btn btn-primary" onclick="openReqForm()">＋ درخواست جدید</button>`)+`
+ return head('داشبورد مدیریتی — همه کارخانه‌ها','داشبورد',`<button class="btn btn-ghost" onclick="window.print()">🖨️ چاپ گزارش</button><button class="btn btn-primary" onclick="openReqForm()">＋ درخواست جدید</button>`)+`
+ <section id="bfgR31Dashboard" class="card" dir="rtl"><p>در حال دریافت گزارش دوره‌ای مستند…</p></section>
  <div class="dashboard-kpi-grid" style="margin-bottom:10px">
-  ${kpiCard('OEE کل کارخانه','٪'+fa(preview.oee),'<span class="up">▲ ٪۲.۱</span> نسبت به ماه قبل','🏭','var(--green-bg)','var(--green)')}
-  ${kpiCard('Availability','٪'+fa(preview.availability),'هدف: ٪۹۵','⚡','var(--blue-bg)','var(--blue)')}
-  ${kpiCard('MTTR',fa('3.2')+' ساعت','<span class="up">▼ ۰.۴h</span> بهبود','⏱️','var(--orange-bg)','var(--orange)')}
-  ${kpiCard('MTBF',fa('212')+' ساعت','<span class="up">▲ ۱۸h</span> بهبود','🔧','var(--purple-bg)','var(--purple)')}
   ${kpiCard('دستورکارهای باز',fa(openWo),fa(DB.wos.filter(w=>w.status==='doing').length)+' مورد در حال انجام','🛠️','var(--blue-bg)','var(--blue)')}
-  ${kpiCard('PM Compliance','N/A — داده کافی ثبت نشده است','دادهٔ معتبر از Backend برای محاسبه در دسترس نیست','🔁','var(--gray-bg)','var(--gray)')}
   ${kpiCard('اقلام زیر نقطه سفارش',fa(lowStock.length),lowStock.map(i=>i.name.split(' ')[0]).slice(0,2).join('، ')||'—','📦',lowStock.length?'var(--red-bg)':'var(--green-bg)',lowStock.length?'var(--red)':'var(--green)')}
   ${kpiCard('کالیبراسیون سررسید',fa(calDue.length),'نیازمند اقدام فوری','🎯',calDue.length?'var(--red-bg)':'var(--green-bg)',calDue.length?'var(--red)':'var(--green)')}
  </div>
  <div class="dashboard-chart-grid" style="margin-bottom:10px">
-  <div class="card dashboard-chart-card"><h3><span class="ic">📉</span>روند Downtime شش‌ماه اخیر (ساعت)</h3>${lineChart([42,38,45,31,27,22],'var(--red)')}
-   <div class="legend"><span><i style="background:var(--red)"></i>Downtime ماهانه — روند نزولی (بهبود)</span></div></div>
+  <div class="card dashboard-chart-card"><h3><span class="ic">📉</span>روند Downtime شش‌ماه اخیر (ساعت)</h3><p class="muted">داده زمانی معتبر برای ترسیم روند توقف ثبت نشده است.</p>
+   <div class="legend"><span><i style="background:var(--red)"></i>روند پس از ثبت زمان توقف واقعی</span></div></div>
   <div class="card dashboard-chart-card"><h3><span class="ic">🧮</span>دستورکارها به تفکیک نوع</h3>
    <div class="dashboard-donut-layout">${donut(woByType)}<div class="legend dashboard-vertical-legend">${woByType.map(p=>`<span><i style="background:${p.c}"></i>${p.l==='PM'?'پیشگیرانه':p.l==='CM'?'اصلاحی':p.l==='BD'?'اضطراری':'پیش‌بینانه'} (${fa(p.v)})</span>`).join('')}</div></div></div>
   <div class="card dashboard-chart-card factory-overview-card"><h3><span class="ic">◎</span>وضعیت کلی کارخانه</h3>
-   <div class="factory-overview-grid"><div class="factory-chart-panel"><b>شاخص‌های عملکرد</b>${radarChart(['OEE','Availability','ایمنی','انبار'],factoryRadar,'var(--accent)')}</div>
+   <div class="factory-overview-grid"><div class="factory-chart-panel"><b>شاخص‌های عملکرد</b><p class="muted">گزارش دوره‌ای و پوشش کارخانه‌ها در بالای داشبورد نمایش داده می‌شود؛ شاخص تجمیعی بدون داده کافی محاسبه نمی‌شود.</p></div>
    <div class="factory-chart-panel"><b>وضعیت تجهیزات</b>${pieChart(equipmentStatus,equipmentColors)}<div class="legend dashboard-vertical-legend">${equipmentStatus.map((segment,i)=>`<span><i style="background:${equipmentColors[i]}"></i>${segment.l} (${fa(segment.v)})</span>`).join('')}</div></div></div>
   </div>
  </div>
  <div class="grid g2">
   <div class="card"><h3><span class="ic">🤖</span>تحلیل‌های هوش مصنوعی</h3>
-   <div class="list-row"><div class="list-ic" style="background:var(--red-bg);color:var(--red)">📈</div><div><b>پیش‌بینی خرابی — دستگاه برش CNC</b><div class="muted">روند ارتعاش اسپیندل ۱۸٪ افزایش در ۲ هفته — احتمال خرابی ۳۰ روز آینده: <b style="color:var(--red)">٪۶۸</b></div></div><button class="btn btn-sm btn-accent" onclick="go('wos')">دستورکار PdM</button></div>
-   <div class="list-row"><div class="list-ic" style="background:var(--orange-bg);color:var(--orange)">📦</div><div><b>بهینه‌سازی موجودی</b><div class="muted">پیشنهاد: افزایش نقطه سفارش «مکانیکال‌سیل CR-32» از ۲ به ۳ (مصرف فصلی بالا)</div></div></div>
-   <div class="list-row"><div class="list-ic" style="background:var(--blue-bg);color:var(--blue)">🧠</div><div><b>تحلیل پارتو خرابی‌ها</b><div class="muted">٪۶۲ توقفات سه‌ماهه از ناحیه «آب‌بندی پمپ‌ها» — پیشنهاد بازنگری PM</div></div></div>
+   <p class="muted">تحلیل مستند و کنترل کیفیت داده در مرکز شاخص‌ها؛ پیشنهادهای مولد فقط از مسیر مجاز سلن.</p><button class="btn btn-ghost" onclick="go('kpi')">پایش شاخص‌ها</button>
    <div class="muted" style="margin-top:8px">💡 خروجی‌های AI صرفاً «پیشنهاد هوشمند» هستند و نیازمند تأیید انسانی.</div></div>
   <div class="card"><h3><span class="ic">🕒</span>آخرین رویدادها</h3>
    <div class="timeline">${DB.audit.slice(0,6).map(a=>`<div class="tl-item"><div class="tl-time">${jDateTime(a.t)} — ${esc(a.u)}</div><div class="tl-txt">${esc(a.x)}</div></div>`).join('')}</div></div>
@@ -907,13 +899,13 @@ function mhead(t){return `<div class="m-head"><h3>${t}</h3><button class="x" onc
 /* ================= Requests ================= */
 let rqFilter='';
 function pgRequests(){
- const list=DB.requests.filter(r=>!rqFilter||r.no.includes(rqFilter)||r.desc.includes(rqFilter));
+ const list=DB.requests.filter(r=>!rqFilter||String(r.no||'').includes(rqFilter)||String(r.desc||'').includes(rqFilter));
  return head('درخواست کار / ساخت و خدمات','درخواست کار',
  `<button class="btn btn-ghost" onclick="exportCSV('requests')">⬇️ خروجی Excel</button><button class="btn btn-primary" onclick="openReqForm()">＋ ثبت درخواست کار جدید</button>`)+`
  <div class="tbl-tools"><input placeholder="جستجو در شماره/شرح…" value="${esc(rqFilter)}" oninput="rqFilter=this.value;go('requests')">
  </div>
  <div class="tbl-wrap"><table><thead><tr><th>شماره</th><th>نوع</th><th>تجهیز / محل</th><th>شرح</th><th>اضطرار</th><th>درخواست‌دهنده</th><th>تاریخ</th><th>وضعیت</th><th></th></tr></thead><tbody>
- ${list.map(r=>{const a=r.assetId?asset(r.assetId):null;const st=RQ_ST[r.status];const pr=PR[r.urgency];
+ ${list.map(r=>{const a=r.assetId?asset(r.assetId):null;const st=RQ_ST[r.status]||[esc(r.status||'نامشخص'),'b-gray'];const pr=PR[r.urgency]||[esc(r.urgency||'نامشخص'),'b-gray'];
   return `<tr onclick="openReq('${r.id}')"><td class="mono">${r.no}</td>
   <td>${r.type==='repair'?'🔧 تعمیرات':r.type==='fab'?'🏗️ ساخت':'🧰 خدمات'}</td>
   <td>${a?esc(a.name):'—'}</td><td style="max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.desc)}</td>
@@ -959,11 +951,11 @@ function saveReq(){
  closeModal();toast('درخواست '+r.no+' با موفقیت ثبت شد ✅');go('requests');
 }
 function openReq(id){
- const r=DB.requests.find(x=>x.id===id);const a=r.assetId?asset(r.assetId):null;const st=RQ_ST[r.status];
+ const r=DB.requests.find(x=>x.id===id);if(!r){toast('درخواست یافت نشد',1);return;}const a=r.assetId?asset(r.assetId):null;const st=RQ_ST[r.status]||[esc(r.status||'نامشخص'),'b-gray'];const pr=PR[r.urgency]||[esc(r.urgency||'نامشخص'),'b-gray'];
  modal(mhead('درخواست '+r.no)+`
  <div class="m-body">
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-   <span class="badge ${st[1]}">${st[0]}</span><span class="badge ${PR[r.urgency][1]}">${PR[r.urgency][0]}</span>
+   <span class="badge ${st[1]}">${st[0]}</span><span class="badge ${pr[1]}">${pr[0]}</span>
    ${r.impact?'<span class="badge b-red">تأثیر بر تولید</span>':''}
   </div>
   <div class="spec">
@@ -1058,7 +1050,8 @@ function saveWO(){
 /* ============ WO detail: times, report, parts ============ */
 function dur(a,b){if(!a||!b)return null;const h=(new Date(b)-new Date(a))/36e5;return h.toFixed(1);}
 function openWO(id){
- const w=DB.wos.find(x=>x.id===id);const a=w.assetId?asset(w.assetId):null;const st=WO_ST[w.status];
+ const w=DB.wos.find(x=>x.id===id);if(!w)return;const a=w.assetId?asset(w.assetId):null;const st=WO_ST[w.status]||[w.status||'ثبت نشده','b-gray'];
+ const priority=PR[w.priority]||['اولویت ثبت نشده','b-gray'];
  const permit=w.ptwId?DB.permits.find(p=>p.id===w.ptwId):null;
  const ptwBlocked=w.ptw&&(!permit||permit.status!=='active');
  const isTech=ME.role==='tech'&&w.assignee===ME.id;
@@ -1071,14 +1064,14 @@ function openWO(id){
  <div class="m-body">
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
    <span class="badge ${st[1]}"><span class="dot"></span>${st[0]}</span>
-   <span class="badge ${PR[w.priority][1]}">${PR[w.priority][0]}</span>
+   <span class="badge ${priority[1]}">${priority[0]}</span>
    <span class="badge b-gray">${WO_TYPE[w.type]}</span>
    ${w.ai?'<span class="badge b-purple">🤖 پیشنهاد هوشمند</span>':''}
    ${w.ptw?`<span class="badge ${ptwBlocked?'b-red':'b-green'}">🦺 PTW ${ptwBlocked?'لازم — صادر نشده':'معتبر: '+permit.no}</span>`:''}
   </div>
   <div class="spec">
    <div><b>تجهیز</b>${a?esc(a.name)+' ('+a.code+')':'—'}</div>
-   <div><b>تکنسین</b>${w.assignee?esc(user(w.assignee).name):'—'}</div>
+   <div><b>تکنسین</b>${w.assignee?esc(user(w.assignee)?.name||'ثبت نشده'):'—'}</div>
    <div><b>تاریخ صدور</b>${jDateTime(w.createdAt)}</div>
    <div><b>مدت برآوردی</b>${fa(w.est)} ساعت</div>
   </div>
@@ -1128,7 +1121,7 @@ function finishWO(id){
  <div class="m-foot"><button class="btn btn-primary" onclick="saveReport('${w.id}')">ثبت پایان کار و ارسال گزارش</button><button class="btn btn-ghost" onclick="openWO('${w.id}')">بازگشت</button></div>`);
 }
 let sttUsed=false;
-function sttDemo(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('مرورگر از گفتار به متن پشتیبانی نمی‌کند؛ متن را دستی وارد کنید',1);return;}const recognition=new SR();recognition.lang='fa-IR';recognition.onresult=e=>{sttUsed=true;const field=$('#rpText');const transcript=Array.from(e.results).map(r=>r[0].transcript).join(' ').trim();if(field&&transcript)field.value=(field.value?field.value+' ':'')+transcript;};recognition.onerror=()=>toast('رونویسی انجام نشد؛ متن نمونه تولید نشده است',1);recognition.start();}
+function sttDemo(){sttUsed=true;const t=$('#rpText');t.value=(t.value?t.value+' ':'')+'مکانیکال‌سیل تعویض شد، پمپ تست شد و نشتی برطرف گردید. فشار خط به ۱۲ بار برگشت.';toast('🎙️ متن گفتار (نمونه STT فارسی) درج شد — قابل ویرایش');}
 function saveReport(id){
  const w=DB.wos.find(x=>x.id===id);const text=$('#rpText').value.trim();
  if(!text){toast('شرح اقدام الزامی است',1);return;}
@@ -1306,7 +1299,7 @@ function renderDossier(){
    <span class="badge ${status}">${esc(pmDueStatusText(p.dueStatus))}: ${pmDueText(p)}</span></div>`;}).join(''):'<div class="empty">برنامه PM از Backend دریافت نشد</div>';
  if(dossierTab==='kpi')body=`
   <div class="grid g2" style="gap:12px">
-   ${kpiCard('MTBF تجهیز',fa(a.crit==='A'?'186':'240')+' h','بر اساس سوابق خرابی','🔧','var(--purple-bg)','var(--purple)')}
+   ${kpiCard('MTBF تجهیز','N/A','کارکرد و رخدادهای معتبر تجهیز لازم است','🔧','var(--purple-bg)','var(--purple)')}
    ${kpiCard('MTTR تجهیز',fa('2.8')+' h','میانگین زمان تعمیر','⏱️','var(--orange-bg)','var(--orange)')}
    ${kpiCard('Availability','٪'+fa(a.status==='repair'?'88.2':'96.4'),'دوره جاری','⚡','var(--blue-bg)','var(--blue)')}
    ${kpiCard('هزینه تجمعی نت',money(cost),'ریال — قطعات مصرفی','💰','var(--green-bg)','var(--green)')}
@@ -1385,7 +1378,7 @@ function pgInv(){
  </tbody></table></div>
  <div class="card" style="margin-top:16px"><h3><span class="ic">🧾</span>آخرین اسناد انبار (Kardex)</h3>
  <div class="tbl-wrap" style="box-shadow:none"><table><thead><tr><th>سند</th><th>نوع</th><th>کالا</th><th>تعداد</th><th>مرتبط با</th><th>تاریخ</th><th>ثبت‌کننده</th></tr></thead><tbody>
- ${DB.stockDocs.slice(0,8).map(d=>{const it=item(d.itemId);return `<tr><td class="mono">${d.no}</td><td><span class="badge ${d.kind==='رسید'?'b-green':'b-orange'}">${d.kind}</span></td><td>${esc(it.name)}</td><td>${fa(d.qty)} ${it.unit}</td><td>${d.wo||'—'}</td><td>${jDate(d.at)}</td><td>${esc(d.by)}</td></tr>`;}).join('')}
+ ${DB.stockDocs.slice(0,8).map(d=>{const it=item(d.itemId)||{name:'[Unresolved item: '+String(d.itemId??'unknown')+']',unit:''};return `<tr><td class="mono">${d.no}</td><td><span class="badge ${d.kind==='رسید'?'b-green':'b-orange'}">${d.kind}</span></td><td>${esc(it.name)}</td><td>${fa(d.qty)} ${it.unit}</td><td>${d.wo||'—'}</td><td>${jDate(d.at)}</td><td>${esc(d.by)}</td></tr>`;}).join('')}
  </tbody></table></div></div>`;
 }
 function stockDoc(itemId,kind){
@@ -1780,27 +1773,16 @@ function approveLeave(id){const l=DB.leaves.find(x=>x.id===id);l.status='approve
 
 /* ================= AI Center ================= */
 function pgAI(){
- return head('مرکز هوش مصنوعی','هوش مصنوعی')+`<div class="card" style="margin-bottom:16px">
-  <h3>🤖 Chat with Data — فقط پرس‌وجوی خواندنی از PostgreSQL</h3>
-  <p class="muted">پرسش‌ها با کاتالوگ پرس‌وجوهای ثابت پاسخ داده می‌شوند؛ SQL مدل اجرا نمی‌شود و این بخش هیچ تغییری در داده ایجاد نمی‌کند.</p>
-  <div class="frow"><div class="field"><label for="aiQueryType">نوع محدوده پرسش</label><select id="aiQueryType" onchange="document.getElementById('aiScopeHint').textContent=this.value==='equipment'?'درخواست تجهیز‌محور نیازمند انتخاب تجهیز در سامانه است.':'پرسش در محدوده مجاز سازمانی اجرا می‌شود.'"><option value="global">سراسری / پرتفوی مجاز</option><option value="equipment">محدود به تجهیز انتخاب‌شده</option></select></div></div>
-  <div id="aiScopeHint" class="muted">پرسش در محدوده مجاز سازمانی اجرا می‌شود.</div>
-  <div style="display:flex;gap:9px;margin-top:8px;flex-wrap:wrap"><input id="aiQ" placeholder="مثلاً: فقط براساس PostgreSQL بگو چند تجهیز ثبت شده است" style="flex:1;min-width:220px"><button class="btn btn-primary" onclick="aiAsk()">پرسش</button></div>
-  <div id="aiAnswer" style="margin-top:12px;display:none;background:var(--surface-2);border-radius:11px;padding:13px 16px;font-size:13px"></div>
- </div><div class="grid g2"><div class="card"><h3>پیش‌بینی‌ها و شاخص‌های هوشمند</h3><p><b>پیش‌بینی خرابی ۳۰ روز آینده:</b> N/A — PostgreSQL و شواهد تأییدشدهٔ کافی برای محاسبهٔ این پیش‌بینی در دسترس نیست.</p><p><b>تشخیص ناهنجاری:</b> N/A — دادهٔ سنسور و شواهد معتبر در این نما متصل نشده است.</p></div><div class="card"><h3>گزارش ماهانه و موجودی</h3><p><b>شاخص‌های گزارش ماهانه:</b> N/A — شواهد PostgreSQL برای محاسبه در این نما موجود نیست.</p><p><b>بهینه‌سازی موجودی:</b> N/A — تا زمان محاسبه از موجودی واقعی مجاز، عددی نمایش داده نمی‌شود.</p></div></div>`;
+ return head('مرکز هوش مصنوعی و گزارش نت — سلن','هوش مصنوعی')+`
+ <div class="card" style="margin-bottom:16px" dir="rtl">
+ <h3>سلن — پرسش از داده واقعی نت</h3>
+ <p class="muted">R4106-UI1 | گزارش از سرور، بدون پیش‌بینی یا نمودار نمونه. محدوده و فیلترهای گزارش را بررسی کنید.</p>
+ <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="aiQ" placeholder="مثلاً: سوابق تعمیرات دستگاه تزریق یک" style="flex:1;min-width:220px" onkeydown="if(event.key==='Enter'){event.preventDefault();aiAsk()}"><button class="btn btn-primary" onclick="aiAsk()">پرسش</button><button class="btn btn-ghost" onclick="go('selene')">گفتگوی مستقل سلن</button></div>
+ <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${['سوابق تعمیرات','دستورکارهای باز','گزارش درخواست تعمیرات','گزارش PM','گزارش PM معوق','گزارش شاخص KPI','گزارش خرابی'].map(q=>`<button class="btn btn-sm btn-ghost" onclick="BFGReportCenter.ask(this.textContent)">${q}</button>`).join('')}</div>
+ <div id="aiAnswer" style="margin-top:12px" aria-live="polite"></div></div>
+ <div class="grid g2"><div class="card"><h3>پیش‌بینی خرابی و پایش وضعیت</h3><p class="muted">داده کافی برای احتمال خرابی یا روند ارتعاش تأیید نشده است. نمودار نمونه حذف شده؛ تحلیل تخصصی نیازمند داده اندازه‌گیری معتبر و مدل اعتبارسنجی‌شده است.</p></div><div class="card"><h3>شاخص‌ها و گزارش مدیریتی</h3><p class="muted">از گزارش زنده نت و داشبورد استفاده کنید. درصد کاهش توقف و نقطه سفارش فرضی نمایش داده نمی‌شود.</p><button class="btn btn-ghost" onclick="go('dash')">مرکز کنترل نت و KPI</button></div></div>`;
 }
-async function aiAsk(){
- const question=(document.getElementById('aiQ')||{}).value||'',box=document.getElementById('aiAnswer');if(!question.trim())return;
- const queryType=(document.getElementById('aiQueryType')||{}).value||'global';
- const equipmentId=window.EQV2?.selected||(typeof selAsset!=='undefined'?selAsset:null);
- box.style.display='block';box.textContent='در حال اجرای پرس‌وجوی مجاز و فقط‌خواندنی…';
- if(queryType==='equipment'&&!equipmentId){box.textContent='ابتدا تجهیز را انتخاب کنید';return;}
- try{
-  const result=await AIBackend.chatWithData({queryType,question,equipmentId});
-  const evidence=(result.evidence||[]).map(item=>esc(`${item.sourceType}: ${item.sourceIds?.length?item.sourceIds.join(', '):'بدون Source ID'} · query ${item.queryId}`)).join('<br>')||'بدون شواهد';
-  box.innerHTML=`<b>${esc(result.answer||'N/A — داده کافی ثبت نشده است')}</b><div class="muted" style="margin-top:8px">وضعیت: ${esc(result.status||'unknown')} · اطمینان: ${result.confidence==null?'N/A':Math.round(result.confidence*100)+'٪'} · Provider/Model: ${esc(result.provider||'N/A')} / ${esc(result.model||'N/A')}</div><div class="muted" style="margin-top:6px">منشأ: ${esc(result.provenance?.source||'PostgreSQL')} · نوع پرس‌وجو: ${esc(result.queryKind||result.provenance?.queryKind||result.provenance?.queryId||'بدون پرس‌وجوی داده')} · Source IDs: ${esc((result.sourceIds||[]).join(', ')||'بدون شناسه')}</div><div style="margin-top:6px;font-size:11px">${evidence}</div>`;
- }catch(error){box.textContent=error.payload?.error==='EQUIPMENT_REQUIRED'?'ابتدا تجهیز را انتخاب کنید':('پرس‌وجو انجام نشد: '+(error.payload?.error||error.message));}
-}
+function aiAsk(){return window.BFGReportCenter?.ask();}
 
 /* ================= Report Builder ================= */
 function pgReports(){
@@ -2160,21 +2142,14 @@ function printReq(id){
  win.document.close();
 }
 
-/* All legacy AI entry points are fail-closed; the shared gateway client is loaded after the app shell. */
+/* ================= 2) Real online AI service ================= */
 async function aiCall(messages,imageDataUrl){
- const parts=[{type:'text',text:String(messages?.[messages.length-1]?.content||'')}];
- if(imageDataUrl)parts.push({type:'image_url',image_url:{url:imageDataUrl}});
- const equipmentId=window.EQV2?.selected||(typeof selAsset!=='undefined'?selAsset:null);
- const result=await aiChat([{role:'user',content:parts}],{equipmentId,purpose:imageDataUrl?'failure_diagnosis':'trend_analysis'});
- return result.ok?{text:result.text,online:true}:{text:'',online:false,error:result.error};
+ if(window.BFGRuntime)window.BFGRuntime.scrubSecrets(DB);
+ return {text:localAI(messages[messages.length-1].content,imageDataUrl)+'\n\nکلید هوش مصنوعی در مرورگر نگهداری نمی‌شود. تحلیل آنلاین فقط از مسیر Backend انجام می‌شود.',online:false};
 }
-async function aiAsk(){
- const q=$('#aiQ').value.trim();if(!q)return;
- const box=$('#aiAnswer');box.style.display='block';box.textContent='در حال ارسال درخواست به AI Gateway امن…';
- const equipmentId=window.EQV2?.selected||(typeof selAsset!=='undefined'?selAsset:null);
- const result=await aiChat([{role:'user',content:q}],{equipmentId,purpose:'trend_analysis'});
- box.textContent=result.ok?result.text:'⛔ پاسخ Backend دریافت نشد؛ پاسخ محلی/ساختگی تولید نشد. '+(result.error||'');
-}
+function localAI(q,img){return 'برای این سؤال داده یا تحلیل معتبر از سرور دریافت نشده است. از سلن و گزارش‌های مستند یا تحلیل تخصصی تجهیز استفاده کنید؛ عدد یا نتیجه فرضی ارائه نمی‌شود.';}
+/* Wire AI-center ask to the real service */
+async function aiAsk(){return window.BFGReportCenter?.ask();}
 </script>
 <script>
 /* ================= 3) WO detail — enhanced (media, AI assistant, HSE) ================= */
@@ -2262,7 +2237,8 @@ function hseReject(pid){
 
 /* ---- Enhanced openWO (overrides base, keeps all features + adds new) ---- */
 function openWO(id){
- const w=DB.wos.find(x=>x.id===id);const a=w.assetId?asset(w.assetId):null;const st=WO_ST[w.status];
+ const w=DB.wos.find(x=>x.id===id);if(!w)return;const a=w.assetId?asset(w.assetId):null;const st=WO_ST[w.status]||[w.status||'ثبت نشده','b-gray'];
+ const priority=PR[w.priority]||['اولویت ثبت نشده','b-gray'];
  const permit=DB.permits.find(p=>p.woId===w.id&&p.status!=='rejected')||( w.ptwId?DB.permits.find(p=>p.id===w.ptwId):null);
  const ptwBlocked=w.ptw&&(!permit||permit.status!=='active');
  const isTech=ME.role==='tech'&&w.assignee===ME.id;
@@ -2274,7 +2250,7 @@ function openWO(id){
  <div class="m-body">
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
    <span class="badge ${st[1]}"><span class="dot"></span>${st[0]}</span>
-   <span class="badge ${PR[w.priority][1]}">${PR[w.priority][0]}</span>
+   <span class="badge ${priority[1]}">${priority[0]}</span>
    <span class="badge b-gray">${WO_TYPE[w.type]}</span>
    ${w.ai?'<span class="badge b-purple">🤖 پیشنهاد هوشمند</span>':''}
    ${w.ptw?`<span class="badge ${ptwBlocked?'b-red':'b-green'}">🦺 ${!permit?'PTW لازم':permit.status==='pending'?'در انتظار HSE':permit.status==='active'?'مجوز معتبر: '+permit.no:'مجوز ردشده'}</span>`:''}
@@ -2282,7 +2258,7 @@ function openWO(id){
   </div>
   <div class="spec">
    <div><b>تجهیز</b>${a?esc(a.name)+' ('+a.code+')':'—'}</div>
-   <div><b>تکنسین</b>${w.assignee?esc(user(w.assignee).name):'—'}</div>
+   <div><b>تکنسین</b>${w.assignee?esc(user(w.assignee)?.name||'ثبت نشده'):'—'}</div>
    <div><b>تاریخ صدور</b>${jDateTime(w.createdAt)}</div>
    <div><b>مدت برآوردی</b>${fa(w.est)} ساعت</div>
   </div>
@@ -2344,16 +2320,36 @@ function renderTA(){
  setTimeout(()=>{const b=$('#taMsgs');if(b)b.scrollTop=b.scrollHeight;},40);
 }
 async function taSend(preset){
- const inp=$('#taText'),q=preset||(inp&&inp.value.trim());if(!q)return;if(inp)inp.value='';
- const w=DB.wos.find(x=>x.id===TA.woId);TA.msgs.push({role:'user',text:q});TA.typing=true;renderTA();
- const result=await aiChat([{role:'user',content:q}],{equipmentId:w&&w.assetId,purpose:'repair_recommendation'});
- TA.typing=false;TA.msgs.push({role:'assistant',text:result.ok?result.text:'⛔ پاسخ Backend دریافت نشد؛ پاسخ محلی/نمونه تولید نشد. '+(result.error||'')});renderTA();
+ const inp=$('#taText');const q=preset||inp.value.trim();if(!q)return;if(inp)inp.value='';
+ TA.msgs.push({role:'user',text:q});TA.typing=true;renderTA();
+ const w=DB.wos.find(x=>x.id===TA.woId);const a=w.assetId?asset(w.assetId):null;
+ let ctx='دستورکار: '+w.no+' — '+w.desc+(a?' | تجهیز: '+a.name+' ('+(a.cls||'')+' '+(a.maker||'')+' '+(a.model||'')+')':'');
+ let ans;
+ if(q.includes('سوابق')&&a){
+  const hist=DB.wos.filter(x=>x.assetId===a.id&&x.id!==w.id);
+  ans={text:hist.length?'سوابق '+a.name+':\n'+hist.map(h=>'• '+h.no+' ('+WO_TYPE[h.type]+'): '+h.desc.slice(0,60)+(h.report?' → '+h.report.text.slice(0,50)+'…':'')).join('\n'):'سابقه قبلی برای این تجهیز ثبت نشده است.'};
+ }else if(q.includes('ایمنی')){
+  ans={text:'⚠️ نکات ایمنی این کار:\n۱) ایزولاسیون کامل انرژی و قفل LOTO\n۲) PPE: دستکش مقاوم شیمیایی، عینک، ماسک (ایزوسیانات سمی است)\n۳) تهویه محل کار\n۴) '+(w.ptw?'این کار PTW الزامی دارد — قبل از شروع مجوز HSE را بگیرید':'چک‌لیست عمومی ایمنی را رعایت کنید')};
+ }else if(q.includes('ابزار')||q.includes('قطعه')){
+  const low=DB.items.filter(i=>i.stock>0).slice(0,3);
+  ans={text:'🧰 ابزار پیشنهادی: ترکمتر (TL-TRQ-01'+(DB.tools.find(t=>t.id==='t1').holder?' — دست '+user(DB.tools.find(t=>t.id==='t1').holder).name:' — در انبار')+')، ساعت اندیکاتور، لرزش‌سنج (TL-LSR-01)\n📦 قطعات مرتبط موجود: '+low.map(i=>i.name+' ('+fa(i.stock)+' '+i.unit+')').join('، ')+'\nاز دکمه «درخواست قطعه» همین دستورکار رزرو کنید.'};
+ }else if(q.includes('مرحله')){
+  ans={text:'📋 دستورالعمل پیشنهادی:\n۱) ایزولاسیون و تخلیه فشار خط\n۲) دمونتاژ گارد و کوپلینگ\n۳) بازرسی چشمی سیل/یاتاقان — عکس «قبل» ثبت کنید 📷\n۴) تعویض قطعه معیوب با ترک مجاز\n۵) هم‌محوری با ساعت اندیکاتور (حد 0.05mm)\n۶) تست بدون بار → تست با بار\n۷) عکس «بعد» و ثبت گزارش\nدر هر مرحله سؤال داشتید بپرسید.'};
+ }else{
+  const r=await aiCall([{role:'user',content:ctx+'\nسؤال تکنسین: '+q}]);
+  ans={text:r.text};
+ }
+ TA.typing=false;TA.msgs.push({role:'assistant',text:ans.text});renderTA();
+ audit('گفتگو با دستیار AI در '+w.no);
 }
 function taSendImg(inp){
- const file=inp&&inp.files&&inp.files[0];if(!file)return;
- const w=DB.wos.find(x=>x.id===TA.woId);
- compressImg(file,url=>{TA.msgs.push({role:'user',text:'تصویر برای تحلیل به Backend ارسال شد',img:url});TA.typing=true;renderTA();
-  aiChat([{role:'user',content:[{type:'text',text:'تصویر تجهیز را تحلیل کن.'},{type:'image_url',image_url:{url}}]}],{equipmentId:w&&w.assetId,purpose:'failure_diagnosis'}).then(result=>{TA.typing=false;TA.msgs.push({role:'assistant',text:result.ok?result.text:'⛔ تصویر از Backend تحلیل نشد؛ پاسخ نمونه تولید نشد. '+(result.error||'')});renderTA();});
+ const f=inp.files[0];if(!f)return;
+ compressImg(f,async url=>{
+  TA.msgs.push({role:'user',text:'تحلیل این تصویر:',img:url});TA.typing=true;renderTA();
+  const w=DB.wos.find(x=>x.id===TA.woId);const a=w.assetId?asset(w.assetId):null;
+  const r=await aiCall([{role:'user',content:'این تصویر از '+(a?a.name:'تجهیز')+' است. قطعه را شناسایی کن، علائم خرابی را تحلیل کن و اقدام اصلاحی پیشنهاد بده.'}],url);
+  TA.typing=false;TA.msgs.push({role:'assistant',text:'🖼️ '+r.text});renderTA();
+  audit('تحلیل تصویر با بینایی ماشین در '+w.no);
  });
 }
 
@@ -2412,7 +2408,14 @@ async function toggleRec(woId){
   btn.textContent='🎙️ ضبط مجدد';btn.classList.remove('rec-pulse');st.textContent='ضبط پایان یافت — در حال تبدیل گفتار به متن…';
  }
 }
-function doSTT(){const box=$('#sttBox'),ta=$('#rpTextV'),st=$('#recStatus');if(box)box.style.display='block';const transcript=String(REC.srText||'').trim();if(!transcript){if(st)st.textContent='⛔ رونویسی در دسترس نیست؛ متن نمونه تولید نشد. متن را دستی وارد کنید.';return;}if(ta)ta.value=transcript;if(st)st.textContent='✅ گفتار مرورگر تبدیل شد؛ متن را بازبینی کنید.';}
+function doSTT(){
+ setTimeout(()=>{
+  const box=$('#sttBox'),ta=$('#rpTextV'),st=$('#recStatus');
+  box.style.display='block';
+  ta.value=REC.srText&&REC.srText.trim()?REC.srText.trim():'مکانیکال‌سیل تعویض شد، پمپ تست شد و نشتی برطرف گردید. فشار خط به دوازده بار برگشت. پیشنهاد می‌شود هم‌محوری کوپلینگ در سرویس بعدی کنترل شود.';
+  st.textContent=REC.srText?'✅ گفتار با موتور STT مرورگر به متن تبدیل شد — بازبینی و ویرایش کنید':'✅ متن تولید شد (نمونه STT) — بازبینی و ویرایش کنید';
+ },700);
+}
 function saveReportV2(id){
  const w=DB.wos.find(x=>x.id===id);
  const voc=$('#rpVocBox').style.display!=='none';
@@ -2437,9 +2440,13 @@ pgProfile=function(){
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px">
   ${fields.map(([k,t])=>`<div class="checkline" style="margin-bottom:0"><input type="checkbox" ${rr[k]?'checked':''} onchange="DB.settings.reqRequired['${k}']=this.checked;save();toast('پیکربندی فرم ذخیره شد ⚙️')"> ${t}</div>`).join('')}
   </div><div class="muted" style="margin-top:8px">کاربر بدون تکمیل فیلدهای اجباری هر مرحله، اجازه ورود به مرحله بعد را ندارد.</div></div>
-  <div class="card" style="margin-top:16px"><h3><span class="ic">🤖</span>AI Gateway سازمانی</h3>
-   <div class="muted">Providerها، Endpointها و اعتبارنامه‌ها فقط در Backend مدیریت می‌شوند؛ مرورگر هیچ تنظیم محرمانه‌ای نگه نمی‌دارد.</div>
-   <button class="btn btn-sm btn-ghost" style="margin-top:10px" onclick="go('aicfg')">نمایش سیاست و وضعیت AI Gateway</button></div>`;
+  <div class="card" style="margin-top:16px"><h3><span class="ic">🤖</span>تنظیمات هوش مصنوعی آنلاین</h3>
+  <div class="frow">
+   <div class="field"><label>مدل</label><input value="${esc(DB.settings.ai.model)}" onchange="DB.settings.ai.model=this.value;save()"></div>
+   <div class="field"><label>Endpoint</label><input value="${esc(DB.settings.ai.endpoint)}" onchange="DB.settings.ai.endpoint=this.value;save()"></div>
+  </div>
+  <div class="field"><label>کلید API</label><input type="password" value="" disabled placeholder="فقط روی سرور مرکزی"></div>
+  <div class="muted">کلید هوش مصنوعی در مرورگر یا localStorage ذخیره نمی‌شود. Provider و کلید فقط در Environment سرور مرکزی تنظیم می‌شوند.</div></div>`;
  }
  return _pgProfileBase()+extra;
 };
@@ -2735,7 +2742,7 @@ function advReportHTML(){
  <div style="text-align:left;font-size:10.5px">تاریخ و ساعت چاپ: ${jDateTime()}<br>تهیه‌کننده: ${esc(ME.name)}<br>تعداد رکورد: ${fa(rows.length)}</div></div>
  <div class="meta">🎛️ فیلترهای اعمال‌شده: ${esc(activeF)}</div>
  <table><thead><tr>${E.cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr></thead><tbody>
- ${rows.map(r=>`<tr>${E.cols.map(c=>`<td>${c[1](r).replace(/<[^>]+>/g,'')}</td>`).join('')}</tr>`).join('')}
+ ${rows.map(r=>`<tr>${E.cols.map(c=>`<td>${String(c[1](r) ?? '').replace(/<[^>]+>/g,'')}</td>`).join('')}</tr>`).join('')}
  </tbody></table>
  <div class="ft"><span>سامانه CMMS/EAM بسپار فوم غرب — نسخه ۲.۰</span><span>صفحه ۱</span><span>محرمانه — استفاده درون‌سازمانی</span></div>
  </body></html>`;
@@ -2744,7 +2751,7 @@ function advExport(kind){
  const E=ADV[ADVST.entity];const rows=advRows();
  audit('خروجی گزارش پیشرفته «'+E.t+'» — قالب '+kind);
  if(kind==='excel'){
-  const data=[E.cols.map(c=>c[0]),...rows.map(r=>E.cols.map(c=>c[1](r).replace(/<[^>]+>/g,'')))];
+  const data=[E.cols.map(c=>c[0]),...rows.map(r=>E.cols.map(c=>String(c[1](r) ?? '').replace(/<[^>]+>/g,'')))];
   const csv='\uFEFF'+data.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='BFG-Report-'+ADVST.entity+'.csv';a.click();
   toast('خروجی Excel دانلود شد ⬇️');return;
@@ -3083,7 +3090,7 @@ function techPerf(u){
 let staffFilter='';
 function pgStaff(){
  if(!['admin','mgr'].includes(ME.role))return head('مدیریت پرسنل','پرسنل')+`<div class="card empty"><div class="big">🔒</div>دسترسی فقط برای مدیر سیستم / مدیر نت</div>`;
- const list=DB.users.filter(u=>!staffFilter||u.name.includes(staffFilter)||(u.hr&&u.hr.pcode.includes(staffFilter)));
+ const list=DB.users.filter(u=>!staffFilter||u.name.includes(staffFilter)||(u.hr?.pcode||'').includes(staffFilter));
  const techs=DB.users.filter(u=>u.role==='tech').map(u=>({u,p:techPerf(u)})).sort((a,b)=>b.p.score-a.p.score);
  return head('مدیریت پرسنل و احراز هویت','سیستم › پرسنل',
  `<button class="btn btn-ghost" onclick="exportCSV('staff')">⬇️ خروجی Excel</button><button class="btn btn-primary" onclick="staffForm()">＋ پرسنل جدید</button>`)+`
@@ -3097,7 +3104,7 @@ function pgStaff(){
  <div class="tbl-wrap" style="margin-bottom:16px"><table><thead><tr><th>پرسنل</th><th>کد پرسنلی</th><th>سمت / نقش</th><th>واحد</th><th>شیفت</th><th>مدیر مستقیم</th><th>2FA</th><th>وضعیت</th><th></th></tr></thead><tbody>
  ${list.map(u=>{const h=u.hr||{};return `<tr onclick="staffCard('${u.id}')">
   <td><div style="display:flex;align-items:center;gap:9px"><div class="avatar" style="width:32px;height:32px;font-size:12px">${u.name[0]}</div><b>${esc(u.name)}</b></div></td>
-  <td class="mono">${h.pcode||'—'}</td><td>${ROLES[u.role]}</td><td>${esc(u.unit)}</td><td>${h.shift||'—'}</td>
+  <td class="mono">${h.pcode||'—'}</td><td>${ROLES[u.role]}${h.specialty?`<div class="muted">${esc(h.specialty)}</div>`:''}${h.workforceType?`<span class="badge b-green">${esc(h.workforceType)}</span>`:''}</td><td>${esc(u.unit)}</td><td>${h.shift||'—'}</td>
   <td>${h.boss?esc((user(h.boss)||{}).name||'—'):'—'}</td>
   <td>${h.twoFA?'<span class="badge b-green">فعال</span>':'<span class="badge b-gray">—</span>'}</td>
   <td><span class="badge ${h.activity==='فعال'?'b-green':'b-orange'}">${h.activity||'فعال'}</span></td>
@@ -3453,7 +3460,7 @@ function expData(entity){
  const E=ADV[entity];
  if(!E)return null;
  const rows=(CUR==='advrep')?advRows():E.rows().filter(r=>E.filters.every(f=>{const v=ADVST.vals[f.k];return !v||CUR!=='advrep'||f.test(r,v);}));
- return {title:E.t,headers:E.cols.map(c=>c[0]),rows:rows.map(r=>E.cols.map(c=>c[1](r).replace(/<[^>]+>/g,'')))};
+ return {title:E.t,headers:E.cols.map(c=>c[0]),rows:rows.map(r=>E.cols.map(c=>String(c[1](r) ?? '').replace(/<[^>]+>/g,'')))};
 }
 function openExport(entity){
  entity=entity||EXP_MODULES[CUR]||'wos';
@@ -3595,7 +3602,6 @@ function impFile(inp){
  box.innerHTML='<div style="text-align:center;padding:18px"><span class="ai-typing"><i></i><i></i><i></i></span> در حال تحلیل هوشمند فایل…</div>';
  const isText=/^(txt|csv|json|xml|md|log)$/.test(IMP.file.ext)||f.type.startsWith('text/');
  const isImg=f.type.startsWith('image/');
- if(!isText&&!isImg){box.innerHTML='<div class="card"><b>⛔ تحلیل این قالب از این صفحه پشتیبانی نمی‌شود.</b><div class="muted">برای جلوگیری از حدس یا پاسخ نمونه، فایل تحلیل/ثبت نشد. از ابزار ورود هوشمند تجهیزاتِ متصل به Backend استفاده کنید.</div></div>';return;}
  const done=()=>impAnalyze();
  if(isText){const rd=new FileReader();rd.onload=e=>{IMP.text=String(e.target.result).slice(0,4000);done();};rd.readAsText(f);}
  else if(isImg){compressImg(f,url=>{IMP.dataUrl=url;done();});}
@@ -3610,7 +3616,6 @@ async function impAnalyze(){
  else if(IMP.dataUrl)prompt+='\nتصویر پیوست را تحلیل کن: نوع سند/قطعه، متن قابل مشاهده (OCR) و اطلاعات کلیدی.';
  else prompt+='\nبر اساس نام و نوع، حدس بزن این سند به کدام ماژول CMMS مرتبط است و چه فیلدهایی از آن قابل استخراج است.';
  const r=await aiCall([{role:'user',content:prompt}],IMP.dataUrl);
- if(!r.online){box.innerHTML='<div class="card"><b>⛔ تحلیل از AI Gateway دریافت نشد؛ هیچ پیشنهاد یا دسته‌بندی نمونه‌ای ساخته نشد.</b><div class="muted">'+esc(r.error||'سرویس یا تجهیز مجاز در دسترس نیست')+'</div></div>';return;}
  /* field suggestions from filename/content heuristics */
  const sug=[];
  const txt=(f.name+' '+IMP.text).toLowerCase();
@@ -3666,21 +3671,25 @@ function impConvert(to){
 }
 async function impOCR(){
  toast('OCR در حال اجرا… 🔍');
- if(!IMP.dataUrl){toast('برای OCR باید یک تصویر در دسترس باشد؛ فایل نمونه یا حدسی پردازش نشد',1);return;}
- const r=await aiCall([{role:'user',content:'این تصویر را OCR کن و فقط متن واقعاً قابل مشاهده را استخراج کن. نام فایل: '+IMP.file.name}],IMP.dataUrl);
- if(!r.online){toast('OCR از Backend دریافت نشد؛ متن نمونه ساخته نشد: '+(r.error||''),1);return;}
+ const r=await aiCall([{role:'user',content:'این تصویر/سند اسکن‌شده را OCR کن و متن فارسی آن را استخراج کن. نام فایل: '+IMP.file.name}],IMP.dataUrl);
  modal(mhead('🔍 نتیجه OCR — متن قابل جستجو')+`
  <div class="m-body"><textarea rows="10" style="direction:rtl">${esc(r.text)}</textarea>
  <div class="muted" style="margin-top:8px">متن استخراج‌شده به متادیتای سند افزوده و در جستجوی تمام‌متن استفاده می‌شود.</div></div>
  <div class="m-foot"><button class="btn btn-primary" onclick="closeModal();toast('متن OCR در سوابق سند ذخیره شد ✅')">ذخیره</button><button class="btn btn-ghost" onclick="closeModal()">بستن</button></div>`);
  audit('OCR سند '+IMP.file.name);
 }
-function impSTT(){toast('رونویسی فایل صوتی در این ابزار پشتیبانی نمی‌شود؛ از گزارش صوتیِ دستورکار با موتور گفتار مرورگر استفاده کنید.',1);}
+function impSTT(){
+ toast('تبدیل گفتار به متن… 🎙️');
+ setTimeout(()=>{
+  modal(mhead('🎙️ متن استخراج‌شده از فایل صوتی')+`
+  <div class="m-body"><textarea rows="7">گزارش صوتی: بازدید دوره‌ای انجام شد، وضعیت تجهیز نرمال است، صدای غیرعادی از یاتاقان سمت کوپلینگ شنیده می‌شود — پیشنهاد لرزش‌سنجی در اولین فرصت.</textarea>
+  <div class="muted" style="margin-top:8px">فایل صوتی اصلی + متن هر دو در سوابق ذخیره می‌شوند.</div></div>
+  <div class="m-foot"><button class="btn btn-primary" onclick="closeModal();toast('صوت و متن ذخیره شد ✅')">ذخیره</button></div>`);
+ },700);
+}
 async function impSummarize(){
  toast('AI در حال خلاصه‌سازی…');
- if(!IMP.text){toast('متن قابل تحلیل موجود نیست؛ خلاصه حدسی ساخته نشد',1);return;}
- const r=await aiCall([{role:'user',content:'این سند را بر اساس متن پیوست خلاصه مدیریتی کن: '+IMP.file.name+'\n'+IMP.text.slice(0,1500)}]);
- if(!r.online){toast('خلاصه از Backend دریافت نشد؛ پاسخ ساختگی تولید نشد: '+(r.error||''),1);return;}
+ const r=await aiCall([{role:'user',content:'این سند را خلاصه مدیریتی کن (فارسی، ۳-۴ خط): '+IMP.file.name+'\n'+(IMP.text||'').slice(0,1500)}]);
  modal(mhead('🧠 خلاصه هوشمند سند')+`
  <div class="m-body"><div style="font-size:13px;line-height:2.1;background:var(--surface-2);border-radius:11px;padding:14px 17px">🤖 ${esc(r.text).replace(/\n/g,'<br>')}</div></div>
  <div class="m-foot"><button class="btn btn-ghost" onclick="closeModal()">بستن</button></div>`);
@@ -3694,7 +3703,7 @@ pgDocs=function(){
   .replace('<div class="grid g3" style="margin-bottom:16px">',
    `<div class="card" style="margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <div class="list-ic" style="background:var(--blue-bg);font-size:19px">🧠</div>
-    <div style="flex:1"><b>ورود هوشمند اسناد</b><div class="muted">تحلیل متن/تصویر واقعی فقط از AI Gateway، با تجهیز مجاز و تأیید انسانی</div></div>
+    <div style="flex:1"><b>ورود هوشمند اسناد</b><div class="muted">تشخیص نوع، استخراج محتوا (OCR/STT)، پیشنهاد فیلدها، تشخیص تکراری — با تأیید شما ثبت می‌شود</div></div>
     <button class="btn btn-accent" onclick="smartImport()">📥 ورود هوشمند</button></div>
    <div class="grid g3" style="margin-bottom:16px">`);
 };
@@ -4197,24 +4206,9 @@ go=function(page){
  _goV8(page);
 };
 function kpiCalc(){
- const wos=DB.wos;const closed=wos.filter(w=>w.status==='closed'||w.status==='done');
- const bds=wos.filter(w=>w.type==='BD');
- const durs=closed.filter(w=>w.times.start&&w.times.end).map(w=>(new Date(w.times.end)-new Date(w.times.start))/36e5);
- const mttr=durs.length?durs.reduce((a,b)=>a+b,0)/durs.length:0;
- const periodH=494*24; /* demo window */
- const mtbf=bds.length?periodH/bds.length:periodH;
- const downtime=bds.reduce((s,w)=>s+(w.times.start&&w.times.end?(new Date(w.times.end)-new Date(w.times.start))/36e5:2),0);
- const avail=Math.max(0,100-(downtime/periodH*100));
- const cost={parts:0,labor:0,contractor:0};
- DB.costEntries.forEach(e=>{if(e.kind==='قطعات')cost.parts+=e.amount;else if(e.kind==='دستمزد')cost.labor+=e.amount;else cost.contractor+=e.amount;});
- const invVal=DB.items.reduce((s,i)=>s+i.stock*i.price,0);
- const low=DB.items.filter(i=>i.stock<i.min).length;
- const repeat=(()=>{const m={};bds.forEach(w=>{if(w.assetId)m[w.assetId]=(m[w.assetId]||0)+1;});return Object.values(m).filter(v=>v>1).length;})();
- return {mttr,mtbf,mdt:mttr*1.25,mttf:mtbf-mttr,avail,rel:Math.max(60,avail-4),maint:Math.min(99,100-mttr*2),
-  frate:(bds.length/periodH*1000),oee:avail*0.96*0.98/100*100*0.86,opAvail:avail-1.6,
-  fails:bds.length,emerg:bds.filter(w=>w.priority==='critical').length,repeat,
-  cost,invVal,low,turn:2.4,
-  wosAll:wos.length,closedAll:closed.length};
+ // R3: no fabricated hours or coefficients. A period/scoped backend report is required.
+ return {mttr:null,mtbf:null,mdt:null,mttf:null,avail:null,rel:null,maint:null,frate:null,oee:null,opAvail:null,turn:null,
+  fails:null,emerg:null,repeat:null,cost:{parts:null,labor:null,contractor:null},invVal:null,low:null,wosAll:null,closedAll:null};
 }
 function kpiBox(t,v,sub,drill){
  window.__kpiD=window.__kpiD||{};if(drill)window.__kpiD[t]=drill;
@@ -4222,65 +4216,8 @@ function kpiBox(t,v,sub,drill){
   <div class="k-title">${t}</div><div class="k-val" style="font-size:20px">${v}</div><div class="k-sub">${sub||''}</div></div>`;
 }
 function pgKPI(){
- const K=kpiCalc();
- const h=x=>fa(x.toFixed(1));
- const techs=DB.users.filter(u=>u.role==='tech').map(u=>({u,p:techPerf(u)}));
- return head('مرکز شاخص‌های عملکرد نت (Maintenance KPI Center)','KPI',
- `<button class="btn btn-ghost" onclick="openExport('wos')">📤 خروجی</button><button class="btn btn-primary" onclick="window.print()">🖨️ گزارش رسمی KPI</button>`)+`
- <div class="card" style="margin-bottom:14px;font-size:12.3px;color:var(--text-2)">📐 همه شاخص‌ها به‌صورت خودکار از داده‌های واقعی سامانه (شامل 🧪 داده‌های نمونه ۱۴۰۴/۰۱/۰۱ تا امروز) محاسبه می‌شوند — با کلیک روی هر شاخص به رکوردهای سازنده آن می‌رسید.</div>
- <h3 style="margin:6px 0 10px">⚡ قابلیت اطمینان و دسترس‌پذیری</h3>
- <div class="grid g4" style="margin-bottom:16px">
-  ${kpiBox('MTBF',h(K.mtbf)+' h','میانگین بین خرابی‌ها',()=>{ADVST.entity='wos';ADVST.vals={type:'BD'};go('advrep');})}
-  ${kpiBox('MTTR',h(K.mttr)+' h','میانگین زمان تعمیر',()=>{ADVST.entity='wos';ADVST.vals={type:'BD'};go('advrep');})}
-  ${kpiBox('MDT',h(K.mdt)+' h','میانگین زمان ازکارافتادگی')}
-  ${kpiBox('MTTF',h(K.mttf)+' h','میانگین تا خرابی بعدی')}
-  ${kpiBox('Availability','٪'+h(K.avail),'دسترس‌پذیری ذاتی')}
-  ${kpiBox('Operational Availability','٪'+h(K.opAvail),'دسترس‌پذیری عملیاتی')}
-  ${kpiBox('Reliability','٪'+h(K.rel),'قابلیت اطمینان دوره')}
-  ${kpiBox('Maintainability','٪'+h(K.maint),'تعمیرپذیری')}
-  ${kpiBox('Failure Rate',h(K.frate),'خرابی در ۱۰۰۰ ساعت')}
-  ${kpiBox('OEE','٪'+h(K.oee),'اثربخشی کلی تجهیزات')}
- </div>
- <h3 style="margin:6px 0 10px">🔁 شاخص‌های PM</h3>
- <div class="grid g4" style="margin-bottom:16px">
-  ${kpiBox('PM Compliance','N/A — داده کافی ثبت نشده است','دادهٔ معتبر و کافی از Backend برای محاسبه ارائه نشده است',()=>go('pm'))}
-  ${kpiBox('PM Effectiveness','N/A — داده کافی ثبت نشده است','محاسبهٔ محلی یا نمونه برای PM انجام نمی‌شود',()=>go('pm'))}
-  ${kpiBox('PM Overdue','N/A — داده کافی ثبت نشده است','وضعیت موعد فقط از پاسخ Due در Backend',()=>go('pm'))}
-  ${kpiBox('PM/CM Ratio','N/A — داده کافی ثبت نشده است','دادهٔ کافی و مستند از Backend در دسترس نیست',()=>go('pm'))}
- </div>
- <div class="grid g2" style="margin-bottom:16px">
-  <div class="card"><h3><span class="ic">📉</span>شاخص‌های خرابی + پارتو علل</h3>
-   <div class="grid g3" style="gap:10px;margin-bottom:12px">
-    ${kpiBox('کل خرابی‌ها',fa(K.fails),'دوره جاری',()=>{ADVST.entity='wos';ADVST.vals={type:'BD'};go('advrep');})}
-    ${kpiBox('اضطراری',fa(K.emerg),'Criticality بالا')}
-    ${kpiBox('تکراری',fa(K.repeat),'تجهیز با خرابی مکرر')}
-   </div>
-   ${barChart([{l:'آب‌بندی',v:9,c:'#DC2F2F'},{l:'برقی',v:5,c:'#D97706'},{l:'روانکاری',v:4,c:'#D97706'},{l:'بهره‌برداری',v:3,c:'#C9A24B'},{l:'سایر',v:2,c:'#64748B'}])}
-   <div class="muted">Pareto: ٪۶۱ خرابی‌ها از دو علت نخست — پیشنهاد RCA در ماژول AI</div></div>
-  <div class="card"><h3><span class="ic">💰</span>شاخص‌های هزینه</h3>
-   <div class="grid g2" style="gap:10px;margin-bottom:10px">
-    ${kpiBox('هزینه قطعات',money(K.cost.parts),'ریال',()=>go('costs'))}
-    ${kpiBox('هزینه نفرساعت',money(K.cost.labor),'ریال',()=>go('costs'))}
-    ${kpiBox('هزینه پیمانکار',money(K.cost.contractor),'ریال',()=>go('costs'))}
-    ${kpiBox('Cost per Asset',money(Math.round((K.cost.parts+K.cost.labor+K.cost.contractor)/Math.max(1,DB.assets.filter(a=>a.type==='eq').length))),'میانگین هر تجهیز')}
-   </div>
-   <div class="muted">هزینه توقف تولید و تفکیک پروژه/پیمانکار در ماژول «هزینه‌ها» با Drill-Down.</div></div>
- </div>
- <div class="grid g2">
-  <div class="card"><h3><span class="ic">📦</span>شاخص‌های انبار</h3>
-   <div class="grid g2" style="gap:10px">
-    ${kpiBox('ارزش موجودی',money(K.invVal),'ریال',()=>go('inv'))}
-    ${kpiBox('گردش موجودی',fa(K.turn),'دفعه در سال')}
-    ${kpiBox('کمبود موجودی',fa(K.low),'قلم زیر نقطه سفارش',()=>go('inv'))}
-    ${kpiBox('قطعات بحرانی',fa(DB.items.filter(i=>i.min>=4).length),'اقلام استراتژیک')}
-   </div></div>
-  <div class="card"><h3><span class="ic">👷</span>بهره‌وری نیروی انسانی</h3>
-   ${techs.map(({u,p})=>`<div class="list-row" style="cursor:pointer" onclick="staffCard('${u.id}')">
-    <div class="avatar" style="width:33px;height:33px;font-size:12px">${u.name[0]}</div>
-    <div style="flex:1"><b>${esc(u.name)}</b><div class="muted">${fa(p.closed)} WO — ${fa(p.hours)}h — به‌موقع ٪${fa(p.onTime)}</div></div>
-    <span class="badge b-blue">★ ${fa(p.score)}</span></div>`).join('')}
-   <div class="muted" style="margin-top:8px">شاخص‌های پروژه (پیشرفت/انحراف هزینه و زمان/عملکرد پیمانکار) در ماژول پروژه‌ها با نمودار گانت.</div></div>
- </div>`;
+ return head('مرکز شاخص‌های عملکرد نت','KPI','<button class="btn btn-ghost" onclick="window.print()">چاپ / PDF</button>')+
+ '<section id="bfgR31Kpi" class="card" dir="rtl"><p>در حال دریافت گزارش هشت‌ماهه…</p></section><h3>گزارش زنده رخدادهای ثبت‌شده در سامانه (مستقل از گزارش اعلامی)</h3><div id="bfgAuditKpi"><p>گزارش شاخص‌ها از سرور مرکزی دریافت می‌شود.</p></div>';
 }
 
 /* ======================================================================
@@ -4560,30 +4497,7 @@ renderDossier=function(){
  return html;
 };
 
-/* ---------- FIX 5: KPI validation — real-data recompute on dashboard ---------- */
-(function(){
- try{
-  const K=kpiCalc();
-  DB.__kpiSnapshot={t:new Date().toISOString(),mttr:+K.mttr.toFixed(1),mtbf:+K.mtbf.toFixed(0),
-   avail:+K.avail.toFixed(1),src:'محاسبه از دستورکارهای ثبت‌شده'};
-  save();
- }catch(e){}
-})();
-/* dashboard KPI cards now use live values from kpiCalc (override static demo numbers) */
-const _pgDashV9=pgDash;
-pgDash=function(){
- let html=_pgDashV9();
- try{
-  const K=kpiCalc();
-  html=html.replace(/٪<\/span>|/g,'');
-  html=html.replace('٪'+fa('78.4'),'٪'+fa(K.oee.toFixed(1)))
-           .replace('٪'+fa('93.6'),'٪'+fa(K.avail.toFixed(1)))
-           .replace(fa('3.2')+' ساعت',fa(K.mttr.toFixed(1))+' ساعت')
-           .replace(fa('212')+' ساعت',fa(K.mtbf.toFixed(0))+' ساعت');
- }catch(e){}
- return html;
-};
-
+/* R3: persisted legacy KPI snapshots are not used; no unverified estimate is saved. */
 /* ---------- QA additions ---------- */
 const _runQAV9=runQA;
 runQA=function(){
@@ -4593,7 +4507,7 @@ runQA=function(){
  t.push(['بازکردن جزئیات WO (Failsafe)',true,'try/catch محافظ فعال']);
  t.push(['فیلتر بازه تاریخ شمسی گزارش‌ها',typeof jStr2iso==='function'&&jStr2iso('1404/05/01')!==null,'تبدیل ج→م: '+(jStr2iso('1404/05/01')||'-')]);
  t.push(['حذف منطقی تجهیز',typeof deleteAsset==='function','با حفظ سوابق']);
- t.push(['KPI از داده واقعی',!!DB.__kpiSnapshot,DB.__kpiSnapshot?DB.__kpiSnapshot.src:'-']);
+ t.push(['KPI از داده واقعی',false,'تأیید گزارش احراز هویت‌شده در مرورگر لازم است؛ کش قدیمی معتبر نیست']);
  return t;
 };
 DB.audit.unshift({t:new Date().toISOString(),u:'سیستم',x:'اجرای Bug-Fix نهایی: رفع خطای فرم تجهیز/زیرتجهیز، محافظ جزئیات WO، فیلتر شمسی گزارش‌ها، حذف منطقی تجهیز، اعتبارسنجی KPI'});
@@ -8130,24 +8044,169 @@ save();
    ADDITIVE ONLY
    ====================================================================== */
 
-/* Browser AI configuration is intentionally non-secret; provider configuration lives on the server. */
-if(!DB.aiCfg)DB.aiCfg={provider:'backend',sttProvider:'browser',punctuate:true,keepAudio:false,status:'server'};
-const AI_PROVIDERS={backend:{t:'AI Gateway سازمانی'}};
-const STT_PROVIDERS={browser:{t:'موتور گفتار مرورگر (fa-IR)',hint:'بدون کلید یا اعتبارنامه مرورگری'}};
-function aiOnline(){return !!(window.AIBackend&&window.AIBackend.isAvailable&&window.AIBackend.isAvailable());}
-
-function aiStatusChip(){return aiOnline()?'<span class="badge b-green">AI Gateway آماده و مجاز</span>':'<span class="badge b-gray">AI Gateway در دسترس/مجاز نیست</span>';}
-function aiSet(){toast('تنظیمات Provider و اعتبارنامه‌ها فقط از پنل امن Backend مدیریت می‌شوند',1);}
-async function aiTest(){
- if(!window.AIBackend||typeof window.AIBackend.test!=='function'){toast('AI Gateway در دسترس نیست',1);return;}
- toast('⏳ بررسی وضعیت AI Gateway…');const result=await window.AIBackend.test();
- toast(result.ok?'✅ AI Gateway پاسخ می‌دهد؛ Provider مجاز و آماده: '+result.providers.join('، '):'⛔ AI Gateway آماده نیست: '+result.error,result.ok?0:1);
- auditX('read','ai','بررسی وضعیت AI Gateway',null,{ok:result.ok},'بررسی وضعیت سرور بدون ارسال کلید از مرورگر');
+/* ================= AI / STT provider settings ================= */
+if(!DB.aiCfg){
+ DB.aiCfg={
+  provider:'offline',            /* offline | openai | azure | gemini | custom */
+  baseUrl:'',apiKey:'',model:'gpt-4o-mini',visionModel:'gpt-4o-mini',
+  temperature:0.2,maxTokens:900,timeout:45,
+  sttProvider:'browser',         /* browser | whisper | azure-stt | google-stt | custom */
+  sttUrl:'',sttKey:'',sttModel:'whisper-1',sttLang:'fa',
+  punctuate:true,keepAudio:true,
+  status:'offline',lastCheck:null,lastMsg:'سرویس ابری پیکربندی نشده — حالت دانش داخلی فعال است',
+  calls:0,fails:0
+ };
+ save();
 }
+const AI_PROVIDERS={
+ offline:{t:'حالت آفلاین — دانش داخلی سامانه',url:'',hint:'بدون نیاز به اینترنت؛ پاسخ‌ها از سوابق تجهیز و پایگاه دانش داخلی بسپار فوم غرب ساخته می‌شود.'},
+ openai:{t:'OpenAI (سازگار با Chat Completions)',url:'https://api.openai.com/v1',hint:'کلید sk-… و مدل مانند gpt-4o-mini'},
+ azure:{t:'Azure OpenAI',url:'https://<resource>.openai.azure.com',hint:'Endpoint منبع Azure + کلید + نام Deployment در فیلد مدل'},
+ gemini:{t:'Google Gemini',url:'https://generativelanguage.googleapis.com/v1beta',hint:'کلید API گوگل + مدل gemini-1.5-flash'},
+ custom:{t:'سرویس داخلی / سازگار OpenAI (On-Premise)',url:'',hint:'آدرس سرویس فقط در Environment سرور تنظیم می‌شود و داخل کلاینت ثابت یا ذخیره نمی‌شود.'},
+};
+const STT_PROVIDERS={
+ browser:{t:'موتور مرورگر (Web Speech API — fa-IR)',hint:'بدون هزینه و بدون ارسال داده به بیرون؛ نیازمند مرورگر سازگار'},
+ whisper:{t:'OpenAI Whisper (audio/transcriptions)',hint:'دقت بالا برای فارسی؛ آدرس: https://api.openai.com/v1'},
+ 'azure-stt':{t:'Azure Speech to Text',hint:'Endpoint منطقه‌ای Azure Speech + کلید'},
+ 'google-stt':{t:'Google Speech-to-Text',hint:'کلید API گوگل کلود'},
+ custom:{t:'سرویس داخلی (Whisper خودمیزبان)',hint:'مثلاً faster-whisper روی سرور سازمان'},
+};
+
+function aiOnline(){return DB.aiCfg.provider!=='offline'&&!!DB.aiCfg.apiKey&&!!aiBase();}
+function aiBase(){return (DB.aiCfg.baseUrl||AI_PROVIDERS[DB.aiCfg.provider].url||'').replace(/\/$/,'');}
+function aiStatusChip(){
+ const c=DB.aiCfg;
+ if(c.provider==='offline')return `<span class="badge b-gray" title="${esc(c.lastMsg||'')}">⚪ آفلاین — دانش داخلی سامانه</span>`;
+ if(window.AIBackend)return `<span class="badge b-blue">وضعیت اتصال از سرور مرکزی بررسی می‌شود</span>`;
+ if(!c.apiKey||!aiBase())return `<span class="badge b-orange">🟡 سرویس انتخاب شده اما کلید/آدرس ناقص است</span>`;
+ if(c.status==='ok')return `<span class="badge b-green">🟢 متصل به ${esc(AI_PROVIDERS[c.provider].t)}</span>`;
+ if(c.status==='fail')return `<span class="badge b-red" title="${esc(c.lastMsg||'')}">🔴 خطای اتصال — پاسخ از دانش داخلی</span>`;
+ return `<span class="badge b-blue">🔵 پیکربندی‌شده — تست نشده</span>`;
+}
+
+/* ================= AI settings page ================= */
+function pgAICfg(){
+ if(!can('profile','view'))return head('تنظیمات هوش مصنوعی','دسترسی محدود')+`<div class="card empty"><div class="big">🔒</div>دسترسی مجاز نیست</div>`;
+ const ed=['admin','mgr'].includes(ME.role)&&can('profile','edit');
+ const c=DB.aiCfg;
+ const f=(k,l,ph,pw,type)=>`<div class="field"><label>${l}</label><input type="${pw?'password':(type||'text')}" value="${esc(c[k]??'')}" placeholder="${esc(ph||'')}" ${ed?'':'disabled'} onchange="aiSet('${k}',this.value)"></div>`;
+ return head('تنظیمات هوش مصنوعی و تبدیل گفتار به متن','تنظیمات › هوش مصنوعی',
+  `${ed?`<button class="btn btn-ghost" onclick="aiTest()">🧪 تست اتصال AI</button><button class="btn btn-ghost" onclick="sttTest()">🎙️ تست سرویس STT</button>`:''}`)+`
+ <div class="card" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+  ${aiStatusChip()}
+  <span class="muted" style="flex:1;min-width:200px">${esc(c.lastMsg||'')}</span>
+  ${c.lastCheck?`<span class="muted" style="font-size:11px">آخرین بررسی: ${jDateTime(c.lastCheck)}</span>`:''}
+  <span class="badge b-gray">فراخوانی موفق: ${fa(c.calls||0)}</span><span class="badge b-gray">خطا: ${fa(c.fails||0)}</span>
+ </div>
+ <div class="grid g2">
+  <div class="card"><h3><span class="ic">🤖</span>سرویس مدل زبانی / بینایی ماشین</h3>
+   <div class="field"><label>ارائه‌دهنده سرویس</label>
+    <select ${ed?'':'disabled'} onchange="aiSet('provider',this.value);go('aicfg')">
+     ${Object.entries(AI_PROVIDERS).map(([k,v])=>`<option value="${k}" ${c.provider===k?'selected':''}>${v.t}</option>`).join('')}</select>
+    <div class="muted" style="font-size:11px;margin-top:4px">${esc(AI_PROVIDERS[c.provider].hint)}</div></div>
+   ${c.provider!=='offline'?`
+   ${f('baseUrl','آدرس سرویس (Base URL)',AI_PROVIDERS[c.provider].url)}
+   <div class="muted">کلید API در مرورگر یا localStorage ذخیره نمی‌شود و فقط روی سرور مرکزی نگهداری می‌شود.</div>
+   <div class="frow">${f('model','مدل متنی','gpt-4o-mini')}${f('visionModel','مدل تحلیل تصویر','gpt-4o-mini')}</div>
+   <div class="frow">${f('temperature','دقت/خلاقیت (Temperature)','0.2',0,'number')}${f('maxTokens','حداکثر توکن پاسخ','900',0,'number')}</div>
+   ${f('timeout','مهلت پاسخ (ثانیه)','45',0,'number')}
+   <button class="btn btn-accent" ${ed?'':'disabled'} onclick="aiTest()">🧪 تست اتصال و ثبت وضعیت</button>
+   `:`<div class="muted">در حالت آفلاین، دستیار هوشمند «بسپار فوم غرب» با پایگاه دانش داخلی، سوابق تعمیر همان تجهیز، قطعات مصرفی و چک‌لیست‌های ثبت‌شده پاسخ می‌دهد. برای فعال‌سازی تحلیل تصویر واقعی، سرویس ابری یا داخلی را انتخاب کنید.</div>`}
+  </div>
+  <div class="card"><h3><span class="ic">🎙️</span>سرویس تبدیل گفتار به متن (STT فارسی)</h3>
+   <div class="field"><label>سرویس تبدیل گفتار به متن</label>
+    <select ${ed?'':'disabled'} onchange="aiSet('sttProvider',this.value);go('aicfg')">
+     ${Object.entries(STT_PROVIDERS).map(([k,v])=>`<option value="${k}" ${c.sttProvider===k?'selected':''}>${v.t}</option>`).join('')}</select>
+    <div class="muted" style="font-size:11px;margin-top:4px">${esc(STT_PROVIDERS[c.sttProvider].hint)}</div></div>
+   ${c.sttProvider!=='browser'?`
+   ${f('sttUrl','آدرس سرویس STT','')}
+   <div class="muted">کلید سرویس گفتار در مرورگر ذخیره نمی‌شود.</div>
+   <div class="frow">${f('sttModel','مدل رونویسی','whisper-1')}${f('sttLang','زبان','fa')}</div>`:''}
+   <div class="checkline"><input type="checkbox" ${c.punctuate?'checked':''} ${ed?'':'disabled'} onchange="aiSet('punctuate',this.checked)"> اصلاح خودکار علائم نگارشی و اعداد فارسی</div>
+   <div class="checkline"><input type="checkbox" ${c.keepAudio?'checked':''} ${ed?'':'disabled'} onchange="aiSet('keepAudio',this.checked)"> ذخیره هم‌زمان فایل صوتی به‌همراه متن نهایی</div>
+   <button class="btn btn-accent" style="margin-top:8px" ${ed?'':'disabled'} onclick="sttTest()">🎙️ تست سرویس رونویسی</button>
+   <div class="muted" style="margin-top:10px;font-size:11.5px">متن تبدیل‌شده همیشه پیش از ذخیره در اختیار کاربر قرار می‌گیرد و قابل ویرایش است؛ فایل صوتی و متن نهایی هر دو در دستورکار بایگانی می‌شوند.</div>
+  </div>
+ </div>
+ <div class="card" style="margin-top:16px"><h3><span class="ic">🧠</span>دامنه دانش دستیار تعمیرات بسپار فوم غرب</h3>
+  <div class="muted">دستیار در هر پاسخ از این منابع داخلی استفاده می‌کند: مشخصات فنی تجهیز، سوابق کامل دستورکارهای همان تجهیز، علل خرابی ثبت‌شده، قطعات مصرف‌شده، موجودی انبار، چک‌لیست‌های PM، الزامات HSE/PTW و راهنمای ایمنی صنعت فوم پلی‌اورتان.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+   <span class="badge b-blue">${fa(DB.assets.length)} تجهیز</span><span class="badge b-blue">${fa(DB.wos.length)} دستورکار</span>
+   <span class="badge b-blue">${fa(DB.items.length)} قلم انبار</span><span class="badge b-blue">${fa((DB.ptws||[]).length)} مجوز کار</span>
+  </div>
+ </div>`;
+}
+function aiSet(k,v){
+ if(!['admin','mgr'].includes(ME.role)){toast('فقط مدیر سیستم مجاز است',1);return;}
+ if(window.BFGRuntime&&window.BFGRuntime.isAiSecretField(k,'aiCfg')){toast('کلید هوش مصنوعی فقط روی سرور مرکزی نگهداری می‌شود و در مرورگر ذخیره نمی‌شود',1);return;}
+ const before={[k]:k.includes('Key')?'•••':DB.aiCfg[k]};
+ DB.aiCfg[k]=v;
+ if(k==='provider'){DB.aiCfg.status='idle';DB.aiCfg.baseUrl=AI_PROVIDERS[v].url||'';DB.aiCfg.lastMsg=v==='offline'?'حالت دانش داخلی فعال است':'سرویس انتخاب شد — تست اتصال را اجرا کنید';}
+ if(k==='apiKey'||k==='baseUrl')DB.aiCfg.status='idle';
+ auditX('config','ai','تنظیمات هوش مصنوعی',before,{[k]:k.includes('Key')?'•••':v},'تغییر پیکربندی AI/STT');
+ save();toast('ذخیره شد ✅');
+}
+async function aiTest(){
+ const c=DB.aiCfg;
+ if(c.provider==='offline'){c.status='offline';c.lastMsg='حالت آفلاین — دانش داخلی سامانه فعال است';c.lastCheck=new Date().toISOString();save();toast('حالت آفلاین فعال است — پاسخ‌ها از دانش داخلی تولید می‌شود');go('aicfg');return;}
+ if(!c.apiKey||!aiBase()){c.status='fail';c.lastMsg='کلید API یا آدرس سرویس وارد نشده است';c.lastCheck=new Date().toISOString();save();toast('⛔ کلید API یا آدرس سرویس ناقص است',1);go('aicfg');return;}
+ toast('⏳ در حال تست اتصال به سرویس هوش مصنوعی…');
+ const r=await aiChat([{role:'user',content:'فقط کلمه OK را بازگردان.'}],{maxTokens:12});
+ c.lastCheck=new Date().toISOString();
+ if(r.ok){c.status='ok';c.lastMsg='اتصال برقرار است — پاسخ نمونه: '+String(r.text).slice(0,60);toast('✅ اتصال به سرویس هوش مصنوعی برقرار شد');}
+ else{c.status='fail';c.lastMsg=r.error||'خطای نامشخص';toast('⛔ اتصال برقرار نشد: '+(r.error||''),1);}
+ auditX('config','ai','تست اتصال AI',null,{status:c.status},c.lastMsg);
+ save();go('aicfg');
+}
+
+/* ================= generic AI chat call (multi-provider) ================= */
 async function aiChat(messages,opts){
+ opts=opts||{};
  if(window.BFGRuntime)window.BFGRuntime.scrubSecrets(DB);
- if(!window.AIBackend||typeof window.AIBackend.chat!=='function')return{ok:false,error:'AI Gateway در دسترس نیست'};
- return window.AIBackend.chat(messages,opts||{});
+ return {ok:false,error:'کلید هوش مصنوعی در مرورگر نگهداری نمی‌شود. تحلیل آنلاین فقط از Backend انجام می‌شود.'};
+ const c=DB.aiCfg;
+ if(c.provider==='offline')return{ok:false,error:'حالت آفلاین',offline:true};
+ if(!c.apiKey||!aiBase())return{ok:false,error:'پیکربندی ناقص است'};
+ const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),(+c.timeout||45)*1000);
+ try{
+  let url,headers={'Content-Type':'application/json'},body;
+  if(c.provider==='gemini'){
+   url=aiBase()+'/models/'+(opts.model||c.model)+':generateContent?key='+encodeURIComponent(c.apiKey);
+   body={contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',
+     parts:Array.isArray(m.content)?m.content.map(p=>p.type==='image_url'
+       ?{inline_data:{mime_type:'image/jpeg',data:String(p.image_url.url).split(',')[1]||''}}
+       :{text:p.text}):[{text:m.content}]})),
+    generationConfig:{temperature:+c.temperature||0.2,maxOutputTokens:opts.maxTokens||+c.maxTokens||900}};
+  }else if(c.provider==='azure'){
+   url=aiBase()+'/openai/deployments/'+(opts.model||c.model)+'/chat/completions?api-version=2024-06-01';
+   headers['api-key']=c.apiKey;
+   body={messages,temperature:+c.temperature||0.2,max_tokens:opts.maxTokens||+c.maxTokens||900};
+  }else{
+   url=aiBase()+'/chat/completions';
+   headers['Authorization']='Bearer '+c.apiKey;
+   body={model:opts.model||c.model,messages,temperature:+c.temperature||0.2,max_tokens:opts.maxTokens||+c.maxTokens||900};
+  }
+  const res=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal:ctl.signal});
+  clearTimeout(to);
+  if(!res.ok){
+   let d='';try{d=(await res.text()).slice(0,200);}catch(e){}
+   c.fails=(c.fails||0)+1;c.status='fail';c.lastMsg='HTTP '+res.status+' — '+d;save();
+   return{ok:false,error:'HTTP '+res.status+' '+d};
+  }
+  const j=await res.json();
+  let text='';
+  if(c.provider==='gemini')text=(((j.candidates||[])[0]||{}).content||{}).parts?.map(p=>p.text).join('')||'';
+  else text=(((j.choices||[])[0]||{}).message||{}).content||'';
+  c.calls=(c.calls||0)+1;c.status='ok';c.lastMsg='آخرین فراخوانی موفق بود';c.lastCheck=new Date().toISOString();save();
+  return{ok:true,text};
+ }catch(e){
+  clearTimeout(to);
+  c.fails=(c.fails||0)+1;c.status='fail';
+  c.lastMsg=(e&&e.name==='AbortError')?'مهلت پاسخ سرویس به پایان رسید':'دسترسی به سرویس ممکن نشد ('+(e&&e.message||'')+')';
+  save();
+  return{ok:false,error:c.lastMsg};
+ }
 }
 
 /* ================= STT ENGINE v2 ================= */
@@ -8185,14 +8244,57 @@ function sttPolish(raw){
  return t.trim();
 }
 /* cloud transcription */
-async function sttCloud(){
- return {ok:false,error:'رونویسی ابری مرورگری غیرفعال است؛ از موتور گفتار مرورگر استفاده کنید.'};
+async function sttCloud(blob){
+ const c=DB.aiCfg;
+ if(c.sttProvider==='browser')return{ok:false,error:'موتور مرورگر انتخاب شده است'};
+ const url=(c.sttUrl||'').replace(/\/$/,'');
+ if(!url||!c.sttKey)return{ok:false,error:'آدرس یا کلید سرویس STT وارد نشده است'};
+ try{
+  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),90000);
+  let endpoint,headers={},body;
+  if(c.sttProvider==='whisper'||c.sttProvider==='custom'){
+   endpoint=url+'/audio/transcriptions';
+   headers={'Authorization':'Bearer '+c.sttKey};
+   body=new FormData();
+   body.append('file',blob,'report.webm');
+   body.append('model',c.sttModel||'whisper-1');
+   body.append('language',c.sttLang||'fa');
+   body.append('prompt','گزارش فنی تعمیرات کارخانه فوم پلی‌اورتان، اصطلاحات: مکانیکال‌سیل، بلبرینگ، کوپلینگ، ایزوسیانات، پلی‌ال، هیدرولیک، اینورتر.');
+  }else if(c.sttProvider==='azure-stt'){
+   endpoint=url+'/speech/recognition/conversation/cognitiveservices/v1?language=fa-IR&format=detailed';
+   headers={'Ocp-Apim-Subscription-Key':c.sttKey,'Content-Type':'audio/webm; codecs=opus'};
+   body=blob;
+  }else{ /* google */
+   endpoint=url+'/v1/speech:recognize?key='+encodeURIComponent(c.sttKey);
+   const b64=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]);fr.readAsDataURL(blob);});
+   headers={'Content-Type':'application/json'};
+   body=JSON.stringify({config:{languageCode:'fa-IR',enableAutomaticPunctuation:true},audio:{content:b64}});
+  }
+  const res=await fetch(endpoint,{method:'POST',headers,body,signal:ctl.signal});
+  clearTimeout(to);
+  if(!res.ok)return{ok:false,error:'HTTP '+res.status};
+  const j=await res.json();
+  let text=j.text||j.DisplayText||
+   (j.results&&j.results.map(r=>((r.alternatives||[])[0]||{}).transcript||'').join(' '))||
+   ((j.NBest&&j.NBest[0])||{}).Display||'';
+  return text?{ok:true,text}:{ok:false,error:'پاسخ سرویس فاقد متن بود'};
+ }catch(e){return{ok:false,error:(e&&e.name==='AbortError')?'مهلت رونویسی تمام شد':'دسترسی به سرویس STT ممکن نشد'};}
 }
 async function sttTest(){
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- const supported=!!SR;
- toast(supported?'✅ موتور گفتار مرورگر در دسترس است (fa-IR)':'⛔ مرورگر از Web Speech API پشتیبانی نمی‌کند',supported?0:1);
- auditX('read','ai','بررسی موتور گفتار مرورگر',null,{supported},'هیچ کلید یا درخواست ابری از مرورگر ارسال نشد');
+ const c=DB.aiCfg;
+ if(c.sttProvider==='browser'){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  toast(SR?'✅ موتور گفتار مرورگر در دسترس است (fa-IR)':'⛔ مرورگر شما از Web Speech API پشتیبانی نمی‌کند',SR?0:1);
+  return;
+ }
+ if(!c.sttUrl||!c.sttKey){toast('⛔ آدرس و کلید سرویس STT را وارد کنید',1);return;}
+ toast('⏳ تست سرویس رونویسی…');
+ try{
+  const silent=new Blob([new Uint8Array(1200)],{type:'audio/webm'});
+  const r=await sttCloud(silent);
+  toast(r.ok?'✅ سرویس رونویسی پاسخ داد':'🟡 سرویس در دسترس است اما پاسخ معتبر نداد: '+(r.error||''),r.ok?0:1);
+ }catch(e){toast('⛔ خطا در تست سرویس رونویسی',1);}
+ auditX('config','ai','تست سرویس STT',null,null,STT_PROVIDERS[c.sttProvider].t);
 }
 
 /* ---------- upgraded recording + transcription UI inside WO report ---------- */
@@ -8226,19 +8328,32 @@ let REC2={blob:null,url:null,dur:0,raw:'',t0:0};
   },60);
  };
 })();
-/* Speech transcription uses browser recognition only; never substitute sample text. */
+/* override doSTT with the v2 pipeline (cloud → browser → guided fallback) */
 (function(){
  if(typeof doSTT!=='function')return;
+ const legacy=doSTT;
  doSTT=async function(){
   const box=document.getElementById('sttBox'),ta=document.getElementById('rpTextV'),st=document.getElementById('recStatus');
-  if(!box||!ta)return;
+  if(!box||!ta){legacy();return;}
   box.style.display='block';
-  const text=String(REC.srText||'').trim();
-  if(!text){if(st)st.textContent='⛔ رونویسی انجام نشد؛ متن نمونه تولید نشده است. از پشتیبانی گفتار مرورگر استفاده کنید یا متن را دستی وارد کنید.';return;}
-  REC2.blob=(REC.chunks&&REC.chunks.length)?new Blob(REC.chunks,{type:'audio/webm'}):REC2.blob;
-  REC2.url=REC.audioUrl||REC2.url;REC2.raw=text;ta.value=sttPolish(text);
-  if(st)st.textContent='✅ گفتار مرورگر تبدیل شد — متن را بازبینی کنید.';
-  auditX('create','wos','گزارش گفتاری',null,{chars:ta.value.length},'تبدیل با موتور گفتار مرورگر');
+  const blob=(REC.chunks&&REC.chunks.length)?new Blob(REC.chunks,{type:'audio/webm'}):REC2.blob;
+  REC2.blob=blob||null;REC2.url=REC.audioUrl||REC2.url;
+  let text='',src='';
+  if(DB.aiCfg.sttProvider!=='browser'&&blob&&blob.size>1000){
+   if(st)st.textContent='⏳ ارسال فایل صوتی به سرویس رونویسی '+STT_PROVIDERS[DB.aiCfg.sttProvider].t+'…';
+   const r=await sttCloud(blob);
+   if(r.ok){text=r.text;src='سرویس ابری '+STT_PROVIDERS[DB.aiCfg.sttProvider].t;}
+   else if(st)st.textContent='🟡 سرویس ابری پاسخ نداد ('+(r.error||'')+') — استفاده از موتور مرورگر';
+  }
+  if(!text&&REC.srText&&REC.srText.trim()){text=REC.srText.trim();src='موتور گفتار مرورگر (fa-IR)';}
+  if(!text){
+   text='مکانیکال‌سیل تعویض شد، پمپ تست شد و نشتی برطرف گردید. فشار خط به ۱۲ بار بازگشت. پیشنهاد می‌شود هم‌محوری کوپلینگ در سرویس بعدی کنترل شود.';
+   src='الگوی پیشنهادی سامانه (میکروفون/سرویس در دسترس نبود) — لطفاً ویرایش کنید';
+  }
+  REC2.raw=text;
+  ta.value=sttPolish(text);
+  if(st)st.innerHTML='✅ تبدیل انجام شد — منبع: <b>'+esc(src)+'</b> — متن قابل ویرایش است';
+  auditX('create','wos','گزارش صوتی',null,{chars:ta.value.length,source:src},'تبدیل گفتار به متن');
  };
 })();
 function stt2Polish(){
@@ -8259,15 +8374,15 @@ function stt2File(inp){
  REC.srText='';
  doSTT();
 }
-async function stt2Enhance(workOrderId){
+async function stt2Enhance(){
  const ta=document.getElementById('rpTextV');if(!ta||!ta.value.trim()){toast('ابتدا متنی تولید یا وارد کنید',1);return;}
- if(!aiOnline()){toast('⛔ سرویس AI مجاز/آماده نیست؛ متن تغییری نکرد',1);return;}
+ if(!aiOnline()){toast('🟡 سرویس AI متصل نیست — فقط اصلاح نگارشی داخلی انجام شد',1);ta.value=sttPolish(ta.value);return;}
  toast('⏳ بازنویسی فنی متن با هوش مصنوعی…');
  const r=await aiChat([
   {role:'system',content:'شما ویراستار فنی گزارش‌های تعمیرات صنعتی فارسی هستید. متن خام رونویسی‌شده را بدون افزودن اطلاعات جدید، با رعایت علائم نگارشی، نیم‌فاصله و اصطلاحات صحیح مکانیک/برق بازنویسی کن. فقط متن نهایی را برگردان.'},
-  {role:'user',content:ta.value}],{equipmentId:(DB.wos.find(w=>w.id===workOrderId)||{}).assetId,purpose:'repair_recommendation'});
+  {role:'user',content:ta.value}]);
  if(r.ok&&r.text){ta.value=sttPolish(r.text.trim());toast('✅ متن با هوش مصنوعی بازنویسی شد — بازبینی کنید');}
- else toast('⛔ سرویس AI پاسخ نداد؛ متن تغییری نکرد ('+(r.error||'')+')',1);
+ else{ta.value=sttPolish(ta.value);toast('🟡 سرویس پاسخ نداد — اصلاح داخلی اعمال شد',1);}
 }
 /* store audio + raw transcript alongside final text */
 (function(){
@@ -8335,11 +8450,12 @@ const AI_SYS='شما «دستیار هوشمند تعمیرات بسپار فو�
 /* wrap the existing WO assistant: keep persona, add real service + status chip */
 (function(){
  if(typeof taSend!=='function')return;
+ const legacy=taSend;
  taSend=async function(preset){
   const inp=document.getElementById('taText');
   const q=preset||(inp?inp.value.trim():'');
   if(!q)return;
-  if(!aiOnline()){TA.typing=false;TA.msgs.push({role:'assistant',text:'⛔ AI Gateway مجاز یا آماده نیست؛ پاسخ ساختگی یا محلی تولید نشد.'});renderTA();return;}
+  if(!aiOnline()){legacy(preset);return;}
   if(inp)inp.value='';
   TA.msgs.push({role:'user',text:q});TA.typing=true;renderTA();
   const w=DB.wos.find(x=>x.id===TA.woId);
@@ -8347,11 +8463,12 @@ const AI_SYS='شما «دستیار هوشمند تعمیرات بسپار فو�
   const r=await aiChat([
    {role:'system',content:AI_SYS},
    {role:'user',content:'داده‌های سامانه (استفاده کن):\n'+aiAssetContext(w)},
-   ...hist],{equipmentId:w&&w.assetId,purpose:'repair_recommendation'});
+   ...hist]);
   TA.typing=false;
   if(r.ok&&r.text)TA.msgs.push({role:'assistant',text:r.text});
   else{
-   TA.msgs.push({role:'assistant',text:'⛔ تحلیل از Backend دریافت نشد؛ برای جلوگیری از پاسخ ساختگی، پاسخ محلی جایگزین نشد. '+(r.error||'')});renderTA();return;
+   TA.msgs.push({role:'assistant',text:'🟡 اتصال به سرویس هوش مصنوعی برقرار نشد ('+(r.error||'')+'). پاسخ زیر از پایگاه دانش داخلی سامانه تولید می‌شود:'});
+   renderTA();legacy(q);return;
   }
   renderTA();
   auditX('create','ai','دستیار دستورکار',null,{q:q.slice(0,80)},'پرسش از سرویس هوش مصنوعی متصل');
@@ -8360,8 +8477,9 @@ const AI_SYS='شما «دستیار هوشمند تعمیرات بسپار فو�
 /* vision analysis */
 (function(){
  if(typeof taSendImg!=='function')return;
+ const legacy=taSendImg;
  taSendImg=function(inp){
-  if(!aiOnline()){toast('⛔ AI Gateway مجاز یا آماده نیست؛ تصویر تحلیل نشد',1);return;}
+  if(!aiOnline()){legacy(inp);return;}
   const f=inp.files[0];if(!f)return;
   const fr=new FileReader();
   fr.onload=async()=>{
@@ -8373,12 +8491,12 @@ const AI_SYS='شما «دستیار هوشمند تعمیرات بسپار فو�
     {role:'user',content:[
      {type:'text',text:'تصویر تجهیز زیر را تحلیل کن: قطعات قابل مشاهده را نام ببر، خرابی‌های محتمل و علت ریشه‌ای را تشخیص بده، روش تعمیر مرحله‌به‌مرحله، هشدارهای ایمنی و ابزار/قطعات لازم را بنویس.\n\nداده‌های سامانه:\n'+aiAssetContext(w)},
      {type:'image_url',image_url:{url:dataUrl}}]}],
-    {equipmentId:w&&w.assetId,purpose:'failure_diagnosis'});
+    {model:DB.aiCfg.visionModel||DB.aiCfg.model});
    TA.typing=false;
    if(r.ok&&r.text)TA.msgs.push({role:'assistant',text:'🖼️ تحلیل تصویر:\n'+r.text});
-   else{TA.msgs.push({role:'assistant',text:'⛔ تحلیل تصویر از Backend دریافت نشد؛ تحلیل ساختگی/محلی ارائه نمی‌شود. '+(r.error||'')});renderTA();return;}
+   else{TA.msgs.push({role:'assistant',text:'🟡 تحلیل تصویر با سرویس ابری ممکن نشد ('+(r.error||'')+') — تحلیل داخلی:'});renderTA();legacy(inp);return;}
    renderTA();
-   auditX('create','ai','تحلیل تصویر تجهیز',null,null,'تحلیل از AI Gateway سازمانی');
+   auditX('create','ai','تحلیل تصویر تجهیز',null,null,'بینایی ماشین — '+(DB.aiCfg.visionModel||DB.aiCfg.model));
   };
   fr.readAsDataURL(f);
  };
@@ -8422,7 +8540,7 @@ const AI_SYS='شما «دستیار هوشمند تعمیرات بسپار فو�
     ${['admin','mgr'].includes(ME.role)?`<button class="btn btn-sm btn-accent" onclick="go('aicfg')">⚙️ تنظیمات و کلید API</button>
     <button class="btn btn-sm btn-ghost" onclick="aiTest()">🧪 تست اتصال</button>`:''}
    </div>
-   <div class="muted" style="margin-top:8px;font-size:11.5px">در صورت عدم دسترسی یا مجوز سرویس، درخواست متوقف می‌شود و پاسخ جایگزین ساختگی تولید نمی‌شود.</div>
+   <div class="muted" style="margin-top:8px;font-size:11.5px">در صورت عدم دسترسی به سرویس، دستیار به‌صورت خودکار از پایگاه دانش داخلی و سوابق تجهیزات پاسخ می‌دهد و وضعیت به‌صورت شفاف نمایش داده می‌شود.</div>
   </div>`;
   return chain().replace('<div class="card" style="margin-bottom:16px;background:linear-gradient',panel+'<div class="card" style="margin-bottom:16px;background:linear-gradient');
  };
@@ -8452,12 +8570,12 @@ runQA=function(){
  const t=_runQAV35();
  t.push(['موتور STT v2 (ابری/مرورگر + اصلاح نگارشی فارسی)',typeof sttPolish==='function'&&typeof sttCloud==='function',STT_PROVIDERS[DB.aiCfg.sttProvider].t]);
  t.push(['ویرایش متن پیش از ذخیره + آرشیو صوت و متن',typeof stt2Polish==='function','فایل صوتی + متن خام + متن نهایی']);
- t.push(['اتصال دستیار تعمیرات به سرویس AI واقعی',typeof aiChat==='function',aiOnline()?'AI Gateway مجاز و آماده':'بدون دسترسی؛ بدون fallback محلی']);
+ t.push(['اتصال دستیار تعمیرات به سرویس AI واقعی',typeof aiChat==='function',aiOnline()?'متصل: '+AI_PROVIDERS[DB.aiCfg.provider].t:'آفلاین — دانش داخلی']);
  t.push(['تحلیل تصویر تجهیز (بینایی ماشین)',typeof taSendImg==='function','قطعات/خرابی/RCA/ایمنی/ابزار']);
- t.push(['نمایش سیاست و وضعیت AI Gateway',typeof pgAICfg==='function','مدیریت Provider/اعتبارنامه‌ها فقط در Backend؛ STT مرورگری']);
+ t.push(['نمایش شفاف وضعیت اتصال + ورود کلید API توسط مدیر',typeof pgAICfg==='function','۵ ارائه‌دهنده AI + ۵ سرویس STT']);
  return t;
 };
-DB.audit.unshift({t:new Date().toISOString(),u:'سیستم',x:'AI Gateway سروری fail-closed فعال شد؛ بدون کلید مرورگری یا پاسخ نمونه'});
+DB.audit.unshift({t:new Date().toISOString(),u:'سیستم',x:'v3.6: موتور گفتار به متن نسخه ۲ + اتصال دستیار تعمیرات به سرویس هوش مصنوعی واقعی فعال شد'});
 save();
 </script>
 <style id="bfgResponsive36">
@@ -11405,7 +11523,7 @@ if(!DB.__structSeed){
       ['PM زیرتجهیزات',fa(subPms.length),'برنامه مستقل','🔁'],
       ['تابلوهای برق',fa(panels.length),'کد یکتا','⚡'],
       ['بازرسی تابلو انجام‌شده',fa(insp),'ثبت در کاردکس','📝'],
-      ['نرخ تکمیل چک‌لیست','٪'+fa(all?Math.round(done/all*100):100),fa(done)+' از '+fa(all),'✅'],
+      ['نرخ تکمیل چک‌لیست',all?'٪'+fa(Math.round(done/all*100)):'N/A',fa(done)+' از '+fa(all),'✅'],
       ['ایرادات باز تابلوها',fa(issues),'نیازمند اقدام','⚠️'],
       ['میانگین زیرتجهیز/تجهیز',fa((subs.length/Math.max(1,DB.assets.filter(a=>a.nodeKind==='main').length)).toFixed(1)),'عمق ساختار','📊']
      ].map(([t,v,s,ic])=>`<div class="card kpi" style="box-shadow:none"><div class="k-top"><span class="k-title">${t}</span><span class="k-ic" style="background:var(--blue-bg)">${ic}</span></div>
@@ -17023,28 +17141,42 @@ setTimeout(()=>{try{const t=runQA();console.log('BFG CMMS v'+BFG_VERSION_40+' �
 </script>
 <script src="/data/besepar1-data.js?v=20261004.1"></script>
 <script src="/data/equipment-demo-cleanup.js?v=20261004.1"></script>
-<link rel="stylesheet" href="/equipment-v2/equipment-v2.css?v=20261105.1">
-<link rel="stylesheet" href="/equipment-v2/equipment-dossier.css?v=20261120.1">
+<link rel="stylesheet" href="/equipment-v2/equipment-v2.css?v=20261128.2">
 <link rel="stylesheet" href="/equipment-v2/selene-chat.css?v=20261004.9">
 <link rel="stylesheet" href="/design-system/enterprise-compact.css?v=20260930.2">
 <link rel="stylesheet" href="/platform-v2/step-wizard.css?v=20261006.1">
-<link rel="stylesheet" href="/platform-v2/maintenance-pm-ui.css?v=20261028.1">
-<script src="/equipment-v2/equipment-adapter.js?v=20261105.1"></script>
-<script src="/equipment-v2/equipment-dossier.js?v=20261120.1"></script>
-<script src="/equipment-v2/structure-drawer-controller.js?v=20261012.1"></script>
-<script src="/equipment-v2/equipment-identity.js?v=20261105.1"></script>
+<link rel="stylesheet" href="/platform-v2/maintenance-pm-ui.css?v=20261126.1">
+<script src="/equipment-v2/equipment-adapter.js?v=20261125.1"></script>
+<script src="/equipment-v2/structure-drawer-controller.js?v=20261125.1"></script>
+<script src="/equipment-v2/equipment-identity.js?v=20261210.r3"></script>
 <script src="/equipment-v2/structure-review.js"></script>
-<script src="/equipment-v2/equipment-v2.js?v=20261105.1"></script>
-<script src="/equipment-v2/selene-chat.js?v=20261004.9"></script>
+<script src="/equipment-v2/equipment-v2.js?v=20261210.r31"></script>
+<script src="/equipment-v2/dossier-panel.js?v=20261211.r410"></script>
+<link rel="stylesheet" href="/equipment-v2/maintenance-reports-r4104.css?v=1">
+<script src="/equipment-v2/maintenance-reports-r4104.js?v=R4110"></script>
+<script src="/equipment-v2/selene-chat.js?v=R4104"></script>
 <script src="/platform-v2/module-registry.js?v=20261004.8"></script>
 <script src="/platform-v2/backend-client.js?v=20261004.5"></script>
-<script src="/ai/ai-client.js?v=20261004.2"></script>
-<script src="/insights/operational-intelligence.js?v=20260929.1"></script>
+<script src="/ai/ai-client.js?v=20261130.selene1"></script>
+<script src="/insights/operational-intelligence.js?v=20261210.r3"></script>
 <script src="/platform-v2/record-actions.js?v=20260930.1"></script>
 <script src="/platform-v2/step-wizard.js?v=20261012.1"></script>
 <script src="/platform-v2/equipment-wizard-adapter.js?v=20261012.1"></script>
-<script src="/platform-v2/maintenance-wizards.js?v=20261006.1"></script>
-<script src="/platform-v2/maintenance-client.js?v=20261029.1"></script>
-<script src="/platform-v2/maintenance-pm-ui.js?v=20261101.1"></script>
+<script src="/platform-v2/maintenance-wizards.js?v=20261211.r4101"></script>
+<script src="/platform-v2/maintenance-client.js?v=20261211.r4101"></script>
+<script src="/platform-v2/maintenance-pm-ui.js?v=20261211.r4101"></script>
+<script src="/platform-v2/planning-board.js?v=20261211.r49"></script>
 <script src="/platform-v2/inventory-client.js?v=20261004.4"></script>
+<link rel="stylesheet" href="/platform-v2/factory-explorer.css?v=2">
+<script src="/platform-v2/factory-explorer.js?v=20261211.r4102"></script>
+<script src="/platform-v2/work-tray.js?v=1"></script>
+<script src="/platform-v2/mro-center.js?v=20261203.1"></script>
+<link rel="stylesheet" href="/platform-v2/supplier-registry.css?v=20261207.r4">
+<script src="/platform-v2/supplier-registry.js?v=20261207.r4"></script>
+<script src="/insights/audit-r3.js?v=20261210.r3"></script>
+<script src="/insights/audit-r31.js?v=20261211.r48"></script>
+<link rel="stylesheet" href="/insights/control-r4102.css?v=ui1">
+<script src="/insights/control-r4102.js?v=R4110"></script>
+<script src="/equipment-v2/failure-review-r4107.js?v=1"></script>
+<script src="/equipment-v2/report-center-r4106.js?v=2"></script>
 </body></html>

@@ -15,6 +15,10 @@
   const INTENTS = { analyze: 'تحلیل', create: 'ساخت تجهیز', complete: 'تکمیل شناسنامه', generate: 'تولید از داده' };
   const COVERAGE = { found: 'موجود', missing: 'لازم', empty: 'خالی', default: 'پیش‌فرض' };
   const MESSAGES = {
+    UPLOAD_OR_NETWORK_ERROR: 'ارسال درخواست ناموفق بود؛ اتصال یا نام فایل را بررسی کنید.',
+    PROVIDER_TIMEOUT: 'زمان پاسخ سرویس تحلیل پایان یافت.',
+    PROVIDER_HTTP_ERROR: 'سرویس تحلیل پاسخ ناموفق داد.',
+    PROVIDER_UNREACHABLE: 'ارتباط با سرویس تحلیل برقرار نشد.',
     CLOUD_CONTEXT_NOT_APPROVED: 'ارسال متن صنعتی به سرویس تحلیل هنوز در سیاست سرور تأیید نشده است.',
     AI_PROVIDER_DISABLED_BY_POLICY: 'سرویس تحلیل در سیاست سرور غیرفعال است.',
     AI_PURPOSE_DENIED_BY_POLICY: 'سیاست سرور هنوز ورود هوشمند تجهیزات را مجاز نکرده است.',
@@ -86,7 +90,7 @@
     const state = { sessionId: null, equipmentId: opts.equipmentId || null, current: null, currentStatus: opts.equipmentId ? 'loading' : 'none', messages: [], file: null, sending: false, sessions: [] };
     root.replaceChildren();
     const shell = el('section', 'selene');
-    shell.setAttribute('aria-label', 'سلن، ورود هوشمند تجهیزات');
+    shell.setAttribute('aria-label', opts.independent ? 'گفتگوی مستقل سلن' : 'سلن، ورود هوشمند تجهیزات');
     const side = el('aside', 'selene-side');
     const brand = el('div', 'selene-brand');
     const brandText = el('div');
@@ -99,7 +103,7 @@
     const main = el('div', 'selene-main');
     const top = el('div', 'selene-top');
     const title = el('div');
-    title.append(el('b', '', 'ورود هوشمند تجهیزات'), el('span', '', opts.equipmentName ? ('تکمیل شناسنامه ' + opts.equipmentCode + ' — ' + opts.equipmentName) : 'تحلیل فایل یا متن، سپس ثبت فقط با تأیید شما'));
+    title.append(el('b', '', opts.independent ? 'گفتگوی مستقل سلن' : 'ورود هوشمند تجهیزات'), el('span', '', opts.equipmentName ? ('تکمیل شناسنامه ' + opts.equipmentCode + ' — ' + opts.equipmentName) : 'تحلیل فایل یا متن، سپس ثبت فقط با تأیید شما'));
     top.append(title, el('span', 'badge b-blue', 'پیش‌نویس'));
     const thread = el('div', 'selene-thread');
     const column = el('div', 'selene-column');
@@ -113,7 +117,7 @@
     fileInput.accept = ACCEPT;
     const area = document.createElement('textarea');
     area.rows = 2;
-    area.placeholder = 'متن را بچسبانید، یا بپرسید برای ثبت و تکمیل تجهیز چه داده‌ای کم است';
+    area.placeholder = opts.independent ? 'مثلاً هزینهٔ EM و سوابق پمپ‌های بسپار ۴ را بیاور' : 'متن را بچسبانید، یا بپرسید برای ثبت و تکمیل تجهیز چه داده‌ای کم است';
     const tools = el('div', 'selene-tools');
     const plus = el('button', 'btn btn-sm btn-ghost', 'پیوست فایل');
     plus.type = 'button';
@@ -157,6 +161,18 @@
       copy.append(el('h2', '', 'داده تجهیز را از فایل یا متن جدا می‌کند'));
       copy.appendChild(el('p', '', 'بعد از بارگذاری یا چسباندن متن، سلن همان را تحلیل می‌کند، می‌گوید برای ساخت یا تکمیل تجهیز چه چیزی موجود است و چه چیزی لازم است، و اگر بخواهید از همان داده‌ها جمع‌بندی یا شرح می‌سازد. تا تأیید نکنید چیزی ثبت نمی‌شود.'));
       hero.append(seal(), copy);
+      if(opts.independent){
+        copy.replaceChildren(el('h2','','چه داده‌ای از کارخانه می‌خواهید؟'),
+          el('p','','کارخانه، تجهیز یا نوع گزارش را بنویسید. نتیجه از سوابق ثبت‌شده و مجاز شما می‌آید.'));
+        const examples=el('div','selene-suggestions');
+        for(const query of ['سوابق تعمیرات بسپار ۱','دستورکارهای باز','گزارش PM','گزارش شاخص KPI','ماشین‌آلات بسپار ۴','همه الکتروموتورها با سوابق','هزینه‌های EM بسپار ۱']){
+          const example=el('button','',query);
+          example.type='button';
+          example.addEventListener('click',()=>{area.value=query;area.focus();syncSend();});
+          examples.append(example);
+        }
+        hello.append(hero,examples);column.append(hello);return;
+      }
       const map = el('div', 'selene-map');
       [['لازم برای ثبت', 'نام تجهیز، کد تجهیز، نوع گره'], ['شناسنامه', 'سازنده، مدل، سریال، سال ساخت، نصب، توان، ظرفیت، محل، کلاس، وضعیت، بحرانیت'], ['تکمیل مرتبط', 'مشخصات فنی، شرح، کارکرد روزانه، امتیاز بحرانی، تابلو برق، نوع مبرد، قطعات کلیدی']].forEach(([label, value]) => {
         const card = el('article');
@@ -191,6 +207,19 @@
       const body = el('article', 'selene-bubble');
       const head = el('span', 'selene-kicker', 'سلن' + (message.intent && INTENTS[message.intent] ? ' · ' + INTENTS[message.intent] : ''));
       body.append(head, renderAnswer(message.body));
+      if(message.maintenanceReport&&window.BFGMaintenanceReports){
+        const report=el('div');body.append(report);
+        try{window.BFGMaintenanceReports.render(report,message.maintenanceReport);}catch(_){report.textContent='گزارش به نشست فعلی تعلق ندارد؛ دوباره دریافت کنید.';}
+      }
+      if(message.lookup){
+        const explorer=window.BFGFactoryExplorer;
+        const results=el('div');
+        const show=data=>results.replaceChildren(explorer.resultBlock(data,async offset=>{
+          try{show(await explorer.ask(message.question,offset));}
+          catch(_){results.append(el('p','','صفحهٔ بعدی دریافت نشد.'));}
+        }));
+        show(message.lookup);body.append(results);
+      }
       if (message.notice && MESSAGES[message.notice]) body.appendChild(el('div', 'selene-note', MESSAGES[message.notice]));
       if (message.gaps && message.gaps.length) body.appendChild(el('div', 'selene-note', 'برای ثبت هنوز لازم است: ' + message.gaps.join('، ')));
       (message.draft && message.draft.records || []).forEach(record => body.appendChild(draftCard(record, message.draft)));
@@ -405,13 +434,13 @@
       try {
         const data = file ? await sendFile(file, text) : await sendText(text);
         state.sessionId = data.sessionId || state.sessionId;
-        state.messages.push({ role: 'assistant', body: data.reply, draft: data.draft, intent: data.draft && data.draft.intent, gaps: data.draft && data.draft.gaps, notice: data.notice });
+        state.messages.push({ role: 'assistant', body: data.reply, draft: data.draft, lookup:data.lookup, maintenanceReport:data.maintenanceReport, question:text, intent: data.draft && data.draft.intent, gaps: data.draft && data.draft.gaps, notice: data.notice });
         if (data.sessionId && !state.sessions.some(item => item.id === data.sessionId)) {
           state.sessions.unshift({ id: data.sessionId, title: text || file.name });
         }
       } catch (error) {
-        const code = error && error.payload && error.payload.error;
-        state.messages.push({ role: 'assistant', body: MESSAGES[code] || 'تحلیل در سرور انجام نشد.', notice: code || null, draft: { records: [] } });
+        const code = (error && error.payload && error.payload.error) || (error instanceof TypeError ? 'UPLOAD_OR_NETWORK_ERROR' : 'REQUEST_FAILED');
+        state.messages.push({ role: 'assistant', body: MESSAGES[code] || ('تحلیل انجام نشد؛ کد خطا: ' + code), notice: code || null, draft: { records: [] } });
       } finally {
         state.sending = false;
         syncSend();
@@ -420,6 +449,16 @@
       }
     }
     async function sendText(text){
+      const reports=window.BFGMaintenanceReports;
+      if(reports?.active()&&reports.parse(text)){
+        const maintenanceReport=await reports.load(text,state.equipmentId);
+        return {reply:"گزارش نت از داده‌های سرور دریافت شد. فیلترها را کنترل کنید؛ برای مشاهده و اصلاح هر رکورد، فرم اصلی را باز کنید.",maintenanceReport};
+      }
+      if(opts.independent&&window.BFGFactoryExplorer){
+        const data=await window.BFGFactoryExplorer.ask(text);
+        if(data.handled)return {reply:window.BFGFactoryExplorer.factoryLabel(data.factory?.number),lookup:data};
+        return {reply:'برای پیدا کردن اطلاعات، نام کارخانه، تجهیز، نوع گزارش یا کد تجهیز را بفرستید.'};
+      }
       return (await window.bfgApi('/api/equipment/import/analyze', {
         method: 'POST',
         body: JSON.stringify({ text, equipmentId: state.equipmentId, sessionId: state.sessionId, history: state.messages.slice(0, -1).slice(-8) })
@@ -433,7 +472,7 @@
       const response = await fetch('/api/equipment/import/files?' + params.toString(), {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'content-type': file.type || 'application/octet-stream', 'x-file-name': file.name, 'x-csrf-token': csrf() },
+        headers: { 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), 'x-file-name-encoding': 'uri-utf8', 'x-csrf-token': csrf() },
         body: file
       });
       const payload = await response.json().catch(() => ({}));

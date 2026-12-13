@@ -1,0 +1,10 @@
+.git
+node_modules
+.env
+.env.*
+demo-data
+storage
+backups
+.demo-npm-cache
+*.dump
+*.zip

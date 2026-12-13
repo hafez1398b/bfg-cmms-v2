@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const filePolicy = require('./file-policy');
 const service = require('./inventory-service');
+const mro = require('./mro-service');
 
 function readBody(req, max) {
   const declared = Number(req.get('content-length') || 0);
@@ -36,7 +37,7 @@ function safePath(root, storedName) {
   return full;
 }
 
-function createInventoryRouter({ pool, security, storageDir }) {
+function createInventoryRouter({ pool, security, storageDir, aiRegistry }) {
   const root = storageDir || path.join(process.cwd(), 'storage', 'work-order-files');
   const router = require('express').Router();
   router.use(security.authenticateToken);
@@ -53,6 +54,14 @@ function createInventoryRouter({ pool, security, storageDir }) {
     };
   }
 
+  function mroManager(req,res,next){if(!['admin','mgr'].includes(req.user?.role))return res.status(403).json({error:'MRO_MANAGER_REQUIRED'});next();}
+  router.post('/inventory/weekly/preview', mroManager, security.authorize('inventory.view'), security.authorize('inventory.edit'), send(async req => ({data:await service.weeklyPreview(pool,req.body)})));
+  router.post('/inventory/weekly/test', mroManager, security.authorize('inventory.view'), security.authorize('inventory.edit'), security.authorize('inventory.receive'), security.authorize('inventory.issue'), send(async req => ({data:await service.weeklyApply(pool,req.user,req.body,true)})));
+  router.post('/inventory/weekly/apply', mroManager, security.authorize('inventory.view'), security.authorize('inventory.edit'), security.authorize('inventory.receive'), security.authorize('inventory.issue'), send(async req => ({data:await service.weeklyApply(pool,req.user,req.body)})));
+  router.get('/inventory/mro/links/:id', security.authorize('inventory.view'), send(async req => ({data:await mro.links(pool,security,req.user,req.params.id)})));
+  router.get('/inventory/mro/review', mroManager, security.authorize('inventory.view'), security.authorize('inventory.edit'), send(async () => ({data:await mro.preview(pool)})));
+  router.post('/inventory/mro/approve', mroManager, security.authorize('inventory.view'), security.authorize('inventory.edit'), send(async req => ({data:await mro.approve(pool,req.user,req.body)})));
+  router.post('/inventory/mro/analyze', mroManager, security.authorize('inventory.view'), security.authorize('inventory.edit'), security.authorize('ai.use'), send(async req => ({data:await mro.analyze(pool,aiRegistry,req.body?.ids)})));
   router.get('/inventory/items/availability', security.authorize('inventory.view'), send(async () => ({ data:await service.listAvailableItems(pool) })));
   router.get('/items', security.authorize('inventory.view'), send(async () => ({ data: await service.listItems(pool) })));
   router.get('/items/:id', security.authorize('inventory.view'), send(async req => ({ data: await service.getItem(pool, req.params.id) })));

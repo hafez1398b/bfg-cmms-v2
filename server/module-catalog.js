@@ -43,6 +43,8 @@ const MODULES = [
     menuIds: ['wos'],
     matches(path) {
       return starts(path, '/api/work-orders')
+        || starts(path, '/api/planning/work-orders')
+        || path === '/api/planning/unscheduled-work-orders'
         || path === '/api/data/wos'
         || path === '/api/data/work_orders'
         || /\/api\/pm-plans\/[^/]+\/generate-work-order$/.test(path);

@@ -27,6 +27,11 @@ function clip(value, max = 8000) {
 // recorded part numbers/brands/codes so the model never sees (or invents) unrelated items.
 async function buildSparesContext(pool, root) {
   const targets = (await spares.spareTargets(pool, root)).filter(target => target.criticalAllowed);
+  const {rows:[rootRow]}=await pool.query('SELECT ext FROM assets WHERE id=$1 AND deleted_at IS NULL',[root.id]);
+  const ext=rootRow?.ext||{};
+  const documented=(Array.isArray(ext.mdiSource?.spares)?ext.mdiSource.spares:[]).slice(0,100).map(p=>({name:cleanText(p.name),target:cleanText(p.target),note:cleanText(p.note,700),critical:cleanText(p.critical)}));
+  const sourceCodes=[...new Set(documented.flatMap(p=>[...(String(p.note||'').match(/(?:کد انبار:\s*)([^·]+)/)||[]).slice(1).flatMap(t=>t.match(/\b\d{5,12}\b/g)||[])]))];
+  const keywords=[...new Set(documented.map(p=>String(p.name||'').split(/[ —–(]/)[0]).filter(t=>t.length>=4))].slice(0,35);
   const componentIds = targets.map(target => target.id);
   const [componentRows, links, items] = await Promise.all([
     componentIds.length
@@ -43,8 +48,10 @@ async function buildSparesContext(pool, root) {
     pool.query(
       `SELECT i.id,i.code,i.name,i.unit,i.part_type,i.ext
        FROM items i WHERE i.deleted_at IS NULL
+         AND (i.ext->'mro'->>'kind'='spare' OR i.code=ANY($2::text[]) OR (COALESCE(i.ext->'mro'->>'kind','') IN ('','review') AND EXISTS(SELECT 1 FROM unnest($3::text[]) AS kw(word) WHERE i.name ILIKE '%'||kw.word||'%')))
+         AND NOT EXISTS (SELECT 1 FROM items j WHERE j.id<>i.id AND j.deleted_at IS NULL AND translate(j.code,'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789')=translate(i.code,'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'))
          AND (
-           i.code IN (SELECT NULLIF(ext->>'partNumber','') FROM assets WHERE id=ANY($1::text[]))
+           i.code=ANY($2::text[]) OR EXISTS(SELECT 1 FROM unnest($3::text[]) AS kw(word) WHERE i.name ILIKE '%'||kw.word||'%') OR i.code IN (SELECT NULLIF(ext->>'partNumber','') FROM assets WHERE id=ANY($1::text[]))
            OR EXISTS (
              SELECT 1 FROM assets c WHERE c.id=ANY($1::text[]) AND c.deleted_at IS NULL AND (
                (NULLIF(c.ext->>'partNumber','') IS NOT NULL AND i.ext->>'partNumber' = c.ext->>'partNumber')
@@ -53,13 +60,14 @@ async function buildSparesContext(pool, root) {
              )
            )
          )
-       ORDER BY i.code LIMIT 40`, [componentIds]
+       ORDER BY (i.code=ANY($2::text[])) DESC,i.code LIMIT 100`, [componentIds,sourceCodes,keywords]
     )
   ]);
   const extOf = row => (row.ext && typeof row.ext === 'object' ? row.ext : {});
   const byId = new Map(componentRows.rows.map(row => [String(row.id), row]));
   return {
     root: { id: root.id, code: root.code, name: root.name },
+    documented, legacyKeyParts:Array.isArray(ext.keyParts)?ext.keyParts.slice(0,80):[],
     targets: targets.map(target => {
       const row = byId.get(target.id);
       const ext = row ? extOf(row) : {};
@@ -85,12 +93,12 @@ async function buildSparesContext(pool, root) {
 function buildPrompt(context) {
   return [
     'مثل یک دستیار دقیق قطعات یدکی حیاتی عمل کن. فقط از حقایق AUTHORIZED_CONTEXT پیشنهاد بده.',
-    'هیچ قلم، کد، برند یا قطعه‌ای را حدس نزن. اگر شاهد کافی نیست، آن پیشنهاد را برگردان اما در missingFields بنویس.',
+    'از documented و legacyKeyParts به عنوان شواهد استفاده کن؛ اندازه، مدل و تعداد را تطبیق بده. کد صریح سند تنها یک نامزد است و اگر شرح مغایرت دارد پیشنهاد ناقص بده. هیچ قلم، کد، برند یا قطعه‌ای را حدس نزن. اگر شاهد کافی نیست، آن پیشنهاد را برگردان اما در missingFields بنویس.',
     'هر پیشنهاد فقط یک اتصال بین یک target واقعی (main-component یا sub-component) و یک item واقعی از candidateItems است.',
     'relationType فقط key-spare یا general-spare باشد. targetCode باید از targets و itemCode باید از candidateItems باشد.',
     'پاسخ فقط JSON باشد: {"suggestions":[{"targetCode":"","itemCode":"","relationType":"key-spare","quantityRequired":null,"explanation":"","confidence":null,"missingFields":[],"evidence":[{"field":"","value":"","origin":""}]}]}',
     'AUTHORIZED_CONTEXT:',
-    clip(JSON.stringify(context), 12000)
+    JSON.stringify({...context,targets:context.targets.slice(0,160),candidateItems:context.candidateItems.slice(0,100)})
   ].join('\n\n');
 }
 
