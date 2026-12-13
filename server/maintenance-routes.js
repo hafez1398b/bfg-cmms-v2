@@ -420,6 +420,7 @@ SELECT jsonb_build_object('format','BFG-HISTORY-EVIDENCE-44','asOf',statement_ti
   router.get('/maintenance/failure-review-r4107',send(req=>failureReviewR4107.report(pool,req.user,security)));
   router.get('/maintenance/failure-review-r4107/:id/revisions',send(req=>failureReviewR4107.revisions(pool,req.user,security,req.params.id)));
   router.post('/maintenance/failure-review-r4107/:id/review',send(req=>failureReviewR4107.save(pool,req.user,security,req.params.id,req.body||{})));
+  router.post('/maintenance/failure-review-r4107/:id/repair-duration',send(req=>failureReviewR4107.amendRepair(pool,req.user,security,req.params.id,req.body||{})));
 
   router.get('/maintenance/equipment/:id/links', security.authorize('equipment.view'), send(async req => ({ data: await service.equipmentLinks(pool, req.params.id) })));
   return router;
