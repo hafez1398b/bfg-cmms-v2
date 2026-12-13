@@ -16,3 +16,9 @@ Base: snapshot/r4110-fix2 checkpoint 0c5d821. Development branch development/r41
 
 ## Acceptance and rollback
 Run node --test test/r4111-reliability.test.js test/r4111-coverage.test.js; npm test. In a disposable PostgreSQL instance restore the existing schema, run migration 025, exercise authorized and forbidden requests, overlap/concurrent writes, stale event snapshot, void audit, zero-failure periods, and fresh authenticated browser session with both APIs. Confirm actual period counts and UI filters (hard refresh). Previous full-suite failures and earlier missing migrations are not fixed by this scope. Do not merge main or deploy automatically. No live tests or migration execution were performed. Backup database and code before deployment. Rollback by reverting code; retain any audited periods created after deployment, never drop evidence blindly.
+
+## R4111.1 managerial evidence controls
+- MTTR server and dashboard apply the same terminal status, review revision and duration checks; newly confirmed events record the native event row version. Legacy snapshots without that version remain eligible under the prior exact timestamp/order checks. Duplicate confirmations are excluded, not silently deduplicated.
+- Review progress shows all-time eligible work orders separately from time-filtered KPI; pending, stale and confirmed missing-duration cases require follow-up. No bulk approval.
+- Documented MTBF appears on the main KPI row. Monthly bars use only periods wholly inside one month; cross-month periods remain in overall totals without fabricated allocations. Equipment coverage is presence of at least one valid period, not proof of full time coverage. Invalid overlap and runtime bounds fail closed.
+- 35 synthetic assertions passed in JS runtime for these changes. Full Node, PostgreSQL and browser acceptance remain pending.
