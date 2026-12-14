@@ -40,3 +40,25 @@
 .r4102 [data-org-health] .bfg-audit-gauges{--gauge-text:var(--text);--gauge-border:var(--border-2);--gauge-bg:var(--surface-2);--gauge-accent:var(--accent)}
 @media(max-width:1250px){.bfg-audit-gauges{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:920px){#loginPage #bfgOrgHealthLogin{display:none!important}#loginPage #bfgOrgHealthMobile{display:block!important;margin-top:10px;--gauge-text:var(--text);--gauge-border:var(--border-2);--gauge-bg:var(--surface-2);--gauge-accent:var(--accent)}#bfgOrgHealthMobile .bfg-login-gauge{width:100%}}
+
+/* R4112.4 executive black/champagne gauge styling, only presentation. */
+.bfg-audit-gauges{gap:10px}
+.bfg-audit-gauges .bfg-login-gauge{position:relative;min-width:0;border:1px solid var(--border-2,#a38b522f);border-radius:14px;padding:12px 6px 10px;background:linear-gradient(155deg,var(--surface-3,#252423),var(--surface-2,#1b1b1e));color:var(--text);box-shadow:inset 0 1px 0 #ffffff0b}
+#loginPage .bfg-audit-gauges .bfg-login-gauge{background:linear-gradient(155deg,#ffffff0a,#00000010);border-color:#c9a24b40;color:#f5f0e5;--gauge-text:#c6bb9f;--gauge-accent:#e3c878;--lux-bezel:#c9a24b75;--lux-track:#ffffff13;--lux-tick:#d4c7a375}
+.bfg-audit-gauges .bfg-login-gauge h3{font-size:12px;font-weight:700;line-height:1.55;min-height:32px}
+.bfg-audit-gauges .bfg-gauge-segment{stroke-width:4;stroke-linecap:butt}
+.bfg-audit-gauges .bfg-gauge-segment.accepted{stroke:#65aa90}.bfg-audit-gauges .bfg-gauge-segment.warning{stroke:#d4ae62}.bfg-audit-gauges .bfg-gauge-segment.rejected{stroke:#b65e62}.bfg-audit-gauges .bfg-gauge-segment.unknown{stroke:#777b83}
+.bfg-lux-bezel{fill:none;stroke:var(--lux-bezel,var(--accent,#c9a24b));stroke-width:.7;opacity:.65}
+.bfg-lux-track{fill:none;stroke:var(--lux-track,var(--border-2,#7775));stroke-width:8}
+.bfg-lux-tick{fill:none;stroke:var(--lux-tick,var(--text-3,#8b8b8b));stroke-width:1}
+.bfg-lux-scale{fill:currentColor;font-size:9px;text-anchor:middle;opacity:.65}
+.bfg-lux-needle-tip{fill:var(--gauge-accent,var(--accent,#d9bd79))}
+.bfg-lux-hub{fill:var(--gauge-accent,var(--accent,#d9bd79));stroke:var(--surface-2,#1b1b1e);stroke-width:1.2}
+.bfg-lux-hub-core{fill:var(--surface-2,#1b1b1e)}
+.bfg-audit-gauges .bfg-gauge-value{font-size:25px;letter-spacing:-.7px;font-weight:800}
+.bfg-audit-gauges .bfg-gauge-limit{stroke-width:1.6}
+.bfg-audit-gauges .bfg-login-gauge small{line-height:1.5}
+.bfg-audit-gauges .accepted small:last-child{color:#65aa90}.bfg-audit-gauges .warning small:last-child{color:#d4ae62}.bfg-audit-gauges .rejected small:last-child{color:#cf8183}
+.bfg-audit-gauges .unknown small:last-child{color:var(--gauge-text,var(--text-2))}
+@media(max-width:920px){.bfg-audit-gauges{gap:8px}.bfg-audit-gauges .bfg-login-gauge{padding:9px 5px}}
+@media(max-width:360px){.bfg-audit-gauges{gap:5px}.bfg-audit-gauges .bfg-login-gauge h3{font-size:11px}}
