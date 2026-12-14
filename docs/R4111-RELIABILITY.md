@@ -27,3 +27,6 @@ Run node --test test/r4111-reliability.test.js test/r4111-coverage.test.js; npm 
 
 ## Read-only migration readiness
 With DATABASE_URL explicitly set in an authorized environment, run `node scripts/check-r4111-readiness.js`. It reads only information_schema and the migration ledger; never runs a migration or writes audit/data. It reports missing prerequisites, missing 024, pending 025, incomplete/untracked tables and checksum conflicts. Column presence is not full constraint validation. Exit 2 means review required. Full migration approval is always false until isolated restore/testing; do not run the generic migration runner against the live database on this evidence alone. 13 synthetic assertions passed for readiness. Cache tags for the two UI files are R4111.2.
+
+## R4111.3 chart QA
+Shared chart renderer with common numeric baseline, accessible labels, explicit null/zero separation, no dummy bars for missing values, numeric axis, monthly MTTR bars, monthly MTBF bars, work-order volume/type and BD-duration charts. Full-width responsive chart sections and horizontal scroll to latest month; switching failure metric updates only chart (no loss of form state). 15 synthetic assertions passed in JS runtime. Browser preview uses synthetic fixtures; real authenticated browser and live DB acceptance still pending.
