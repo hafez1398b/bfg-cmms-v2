@@ -30,6 +30,36 @@ function gaugeMarkup(raw){
  const msg=ok?'شاخص تجمیعی تأییدشده':x.status==='not_published'?'انتشار عمومی فعال نیست':x.status==='stale'?'نیازمند به‌روزرسانی':'داده ناکافی';
  return '<section class="bfg-login-gauge" dir="rtl" aria-label="سلامت کل سازمان: '+(ok?format(x.score)+' درصد':msg)+'"><h3>سلامت کل سازمان</h3><svg viewBox="0 0 220 124" aria-hidden="true">'+arcs+ticks+'<g class="bfg-gauge-labels"><text x="29" y="106">0</text><text x="110" y="10">50</text><text x="191" y="106">100</text></g>'+needle+'<text class="bfg-gauge-value" x="110" y="120">'+(ok?format(x.score)+'٪':'—')+'</text></svg><small>'+msg+'</small></section>';
 }
+function gaugesHTML(raw,mode='gauge'){
+ const format=v=>new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2}).format(v),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const specs=[['failures','تعداد خرابی ثبت‌شده','count','lower'],['equipment','سلامت تجهیزات','percent','higher'],['pm','انطباق اجرای PM','percent','higher'],['organization','سلامت کل سازمان','percent','higher']];
+ const valid=(v,unit)=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&(unit==='percent'?v<=100:Number.isInteger(v));
+ const source=raw?.format==='BFG-AUDIT-GAUGES-1'&&Array.isArray(raw.metrics)?raw.metrics:[];
+ const messages={accepted:'در حد پذیرش',warning:'هشدار',rejected:'خارج از پذیرش',unknown:'پذیرش احراز نشده'};
+ const cards=specs.map(([key,label,unit,direction])=>{
+  const rows=source.filter(x=>x.key===key),r=rows.length===1?rows[0]:{},v=valid(r.value,unit)?r.value:null,t=valid(r.target,unit)?r.target:null,w=valid(r.warning,unit)?r.warning:null;
+  const limits=t!==null&&w!==null&&(direction==='lower'?w>=t:w<=t),complete=v!==null&&limits&&r.state!=='unknown';
+  const state=complete?(direction==='lower'?(v<=t?'accepted':v<=w?'warning':'rejected'):(v>=t?'accepted':v>=w?'warning':'rejected')):'unknown';
+  const max=unit==='percent'?100:Math.max(1,v??0,t??0,w??0)*1.15;
+  const pct=n=>Math.max(0,Math.min(100,n/max*100));
+  const point=(n,radius)=>[110+radius*Math.cos(Math.PI+n*Math.PI/100),88+radius*Math.sin(Math.PI+n*Math.PI/100)],pt=p=>p.map(x=>x.toFixed(2)).join(' ');
+  const arcs=Array.from({length:25},(_,i)=>{const n=(i*4+1.6)/100*max,zone=!complete?'unknown':direction==='lower'?(n<=t?'accepted':n<=w?'warning':'rejected'):(n>=t?'accepted':n>=w?'warning':'rejected');return '<path d="M '+pt(point(i*4,74))+' A 74 74 0 0 1 '+pt(point(i*4+3.2,74))+'" class="bfg-gauge-segment '+zone+'"/>';}).join('');
+  const needle=v!==null?'<g class="bfg-gauge-needle" transform="rotate('+((pct(v)-50)*1.8)+' 110 88)"><path d="M107 90 L110 35 L113 90 Z"/><circle cx="110" cy="88" r="4"/></g>':'';
+  const marker=limits?'<path class="bfg-gauge-limit" d="M '+pt(point(pct(t),83))+' L '+pt(point(pct(t),64))+'"/>':'';
+  const txt=v===null?'—':format(v)+(unit==='percent'?'٪':'');
+  const target=t===null?'حد پذیرش مصوب موجود نیست':('حد پذیرش: '+(direction==='lower'?'حداکثر ':'حداقل ')+format(t)+(unit==='percent'?'٪':''));
+  return '<section class="bfg-login-gauge bfg-audit-metric '+state+'" aria-label="'+esc(label+'؛ '+txt+'؛ '+target)+'"><h3>'+esc(label)+'</h3>'+(mode==='classic'?'<b class="bfg-audit-number">'+txt+'</b>':'<svg viewBox="0 0 220 124" aria-hidden="true">'+arcs+marker+needle+'<text class="bfg-gauge-value" x="110" y="120">'+txt+'</text></svg>')+'<small>'+esc(target)+'</small><small>'+esc(v===null?'داده ناکافی':messages[state])+'</small></section>';
+ }).join('');
+ const date=v=>typeof v==='string'&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleDateString('fa-IR',{timeZone:'Asia/Tehran'}):null;
+ const start=date(raw?.period?.start),end=date(raw?.period?.end);
+ return '<div class="bfg-audit-gauges" dir="rtl">'+cards+'</div><p class="bfg-audit-note">'+(raw?.status==='not_published'?'انتشار عمومی شاخص‌ها فعال نیست':start&&end?'بازه گزارش: '+esc(start)+' تا قبل از '+esc(end)+'؛ سلامت تجهیزات بر اساس ارزیابی معتبر در پایان دوره.':'شواهد معتبر در دسترس نیست')+'</p>';
+}
+function auditEvidenceHTML(raw){
+ const e=raw?.evidence;if(!e)return '<p>شواهد قابل بازخوانی نیست.</p>';
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const groups=[['تجهیزات مبنا','rootIds'],['رخدادهای تأییدشده','failureIds'],['ارزیابی سلامت','healthIds'],['نوبت‌های PM سررسید','pmDueIds'],['نوبت‌های تکمیل‌شده','pmCompletedIds'],['نوبت‌های لغوشده','cancelledPmIds'],['دوره‌های کارکرد','periodIds']];
+ return '<details><summary>شواهد محاسبه و شناسه رکوردها — ویژه ممیزی</summary><p>مرجع تصویب: '+esc(e.policyRef||'ثبت نشده')+' | مرجع پوشش: '+esc(e.coverageRef||'ثبت نشده')+'</p><p>پوشش خرابی: '+(e.coverage?'کامل':'تأیید نشده')+' | سلامت تجهیزات: '+(e.healthValid?'کامل':'ناکافی')+' | پوشش PM: '+(e.pmComplete?'تأیید شده':'تأیید نشده')+' | مدت تعمیر: '+(e.repairComplete?'کامل':'ناکافی')+'</p>'+groups.map(([label,key])=>{const ids=Array.isArray(e[key])?e[key]:[];return '<details><summary>'+esc(label)+' ('+ids.length+')</summary><div style="overflow-wrap:anywhere;max-height:180px;overflow:auto" dir="ltr">'+ids.map(esc).join('<br>')+'</div></details>';}).join('')+'</details>';
+}
 const MODE_KEY="bfg.login.appearance.v1";
 function readMode(storage){
  try{return storage?.getItem(MODE_KEY)==='classic'?'classic':'gauge';}catch(_){return 'gauge';}
@@ -43,17 +73,17 @@ function install(win){
  const hosts=[doc.getElementById('bfgOrgHealthLogin'),doc.getElementById('bfgOrgHealthMobile')].filter(Boolean);
  let storage;try{storage=win.localStorage;}catch(_){}
  let mode=readMode(storage),sequence=0;
- const paint=raw=>{for(const h of hosts)h.innerHTML=gaugeMarkup(raw);};
+ const paint=raw=>{for(const h of hosts)h.innerHTML=gaugesHTML(raw,mode);};
  const visible=()=>login.style.display!=='none'&&!login.hidden;
  async function load(){
-   const request=++sequence;if(mode!=='gauge'||!visible())return;
+   const request=++sequence;if(!visible())return;
    paint(null);
-   try{const r=await win.fetch('/api/public/organization-health',{method:'GET',cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('UNAVAILABLE');const x=await r.json();if(request===sequence&&mode==='gauge'&&visible())paint(x);}catch(_){if(request===sequence&&mode==='gauge'&&visible())paint(null);}
+   try{const r=await win.fetch('/api/public/organization-gauges',{method:'GET',cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('UNAVAILABLE');const x=await r.json();if(request===sequence&&visible())paint(x);}catch(_){if(request===sequence&&visible())paint(null);}
  }
  function sync(){
    login.dataset.bfgLoginAppearance=mode;
    for(const select of doc.querySelectorAll('[data-login-appearance]'))select.value=mode;
-   if(mode==='classic'){sequence++;for(const h of hosts)h.replaceChildren();}else if(visible())load();
+   if(visible())load();else sequence++;
  }
  function setMode(next){if(!['gauge','classic'].includes(next))return false;mode=next;const persisted=saveMode(storage,mode);sync();return persisted;}
  // Delegated listener works for dynamically rendered dashboard controls and login selector.
@@ -63,4 +93,4 @@ function install(win){
  sync();
  if(win.MutationObserver){let shown=visible();new win.MutationObserver(()=>{const next=visible();if(next&&!shown)sync();if(!next&&shown)sequence++;shown=next;}).observe(login,{attributes:true,attributeFilter:['style','hidden']});}
 }
-return {normalize,markup,mount,install,gaugeMarkup,readMode,saveMode};});
+return {normalize,markup,mount,install,gaugeMarkup,readMode,saveMode,gaugesHTML,auditEvidenceHTML};});
