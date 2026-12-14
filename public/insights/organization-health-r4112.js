@@ -19,12 +19,48 @@ async function mount(host,fetcher,active=()=>true){
  host.innerHTML=markup(null);
  try{const x=await fetcher();if(host.isConnected&&active())host.innerHTML=markup(x);}catch(_){if(host.isConnected&&active())host.innerHTML=markup(null);}
 }
-function install(win){
- const host=win.document.getElementById('bfgOrgHealthLogin');
- if(!host)return;
- const load=()=>mount(host,async()=>{const r=await win.fetch('/api/public/organization-health',{method:'GET',cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('UNAVAILABLE');return r.json();});
- load();
- // Refresh when logout exposes the existing login screen again; never persist metrics locally.
- const login=win.document.getElementById('loginPage');if(login&&win.MutationObserver){let shown=login.style.display!=='none';new win.MutationObserver(()=>{const next=login.style.display!=='none';if(next&&!shown)load();shown=next;}).observe(login,{attributes:true,attributeFilter:['style','hidden']});}
+function gaugeMarkup(raw){
+ const x=normalize(raw),ok=x.status==='available',format=v=>new Intl.NumberFormat('fa-IR',{maximumFractionDigits:1}).format(v);
+ const point=(v,r)=>[110+r*Math.cos(Math.PI+v*Math.PI/100),88+r*Math.sin(Math.PI+v*Math.PI/100)];
+ const pt=p=>p.map(n=>n.toFixed(2)).join(' ');
+ // No approved thresholds: neutral scale; only the measured needle is accent colored.
+ const arcs=Array.from({length:25},(_,i)=>'<path d="M '+pt(point(i*4,74))+' A 74 74 0 0 1 '+pt(point(i*4+3.2,74))+'" class="bfg-gauge-segment"/>').join('');
+ const ticks=[0,25,50,75,100].map(v=>'<path d="M '+pt(point(v,63))+' L '+pt(point(v,58))+'" class="bfg-gauge-tick"/>').join('');
+ const needle=ok?'<g class="bfg-gauge-needle" transform="rotate('+((x.score-50)*1.8)+' 110 88)"><path d="M107 90 L110 35 L113 90 Z"/><circle cx="110" cy="88" r="4"/></g>':'';
+ const msg=ok?'شاخص تجمیعی تأییدشده':x.status==='not_published'?'انتشار عمومی فعال نیست':x.status==='stale'?'نیازمند به‌روزرسانی':'داده ناکافی';
+ return '<section class="bfg-login-gauge" dir="rtl" aria-label="سلامت کل سازمان: '+(ok?format(x.score)+' درصد':msg)+'"><h3>سلامت کل سازمان</h3><svg viewBox="0 0 220 124" aria-hidden="true">'+arcs+ticks+'<g class="bfg-gauge-labels"><text x="29" y="106">0</text><text x="110" y="10">50</text><text x="191" y="106">100</text></g>'+needle+'<text class="bfg-gauge-value" x="110" y="120">'+(ok?format(x.score)+'٪':'—')+'</text></svg><small>'+msg+'</small></section>';
 }
-return {normalize,markup,mount,install};});
+const MODE_KEY="bfg.login.appearance.v1";
+function readMode(storage){
+ try{return storage?.getItem(MODE_KEY)==='classic'?'classic':'gauge';}catch(_){return 'gauge';}
+}
+function saveMode(storage,mode){
+ if(!['classic','gauge'].includes(mode))return false;
+ try{storage.setItem(MODE_KEY,mode);return true;}catch(_){return false;}
+}
+function install(win){
+ const doc=win.document,login=doc.getElementById('loginPage');if(!login)return;
+ const hosts=[doc.getElementById('bfgOrgHealthLogin'),doc.getElementById('bfgOrgHealthMobile')].filter(Boolean);
+ let storage;try{storage=win.localStorage;}catch(_){}
+ let mode=readMode(storage),sequence=0;
+ const paint=raw=>{for(const h of hosts)h.innerHTML=gaugeMarkup(raw);};
+ const visible=()=>login.style.display!=='none'&&!login.hidden;
+ async function load(){
+   const request=++sequence;if(mode!=='gauge'||!visible())return;
+   paint(null);
+   try{const r=await win.fetch('/api/public/organization-health',{method:'GET',cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('UNAVAILABLE');const x=await r.json();if(request===sequence&&mode==='gauge'&&visible())paint(x);}catch(_){if(request===sequence&&mode==='gauge'&&visible())paint(null);}
+ }
+ function sync(){
+   login.dataset.bfgLoginAppearance=mode;
+   for(const select of doc.querySelectorAll('[data-login-appearance]'))select.value=mode;
+   if(mode==='classic'){sequence++;for(const h of hosts)h.replaceChildren();}else if(visible())load();
+ }
+ function setMode(next){if(!['gauge','classic'].includes(next))return false;mode=next;const persisted=saveMode(storage,mode);sync();return persisted;}
+ // Delegated listener works for dynamically rendered dashboard controls and login selector.
+ doc.addEventListener('change',ev=>{const target=ev.target;if(!target?.matches?.('[data-login-appearance]'))return;const persisted=setMode(target.value);const msg=target.parentElement?.querySelector('[data-login-appearance-status]');if(msg)msg.textContent=persisted?'ذخیره شد؛ در ورود بعدی اعمال می‌شود.':'در این نشست اعمال شد؛ مرورگر اجازه ذخیره دائمی نداد.';});
+ win.addEventListener('storage',ev=>{if(ev.key===MODE_KEY){mode=readMode(storage);sync();}});
+ win.BFGLoginAppearance={getMode:()=>mode,setMode};
+ sync();
+ if(win.MutationObserver){let shown=visible();new win.MutationObserver(()=>{const next=visible();if(next&&!shown)sync();if(!next&&shown)sequence++;shown=next;}).observe(login,{attributes:true,attributeFilter:['style','hidden']});}
+}
+return {normalize,markup,mount,install,gaugeMarkup,readMode,saveMode};});
