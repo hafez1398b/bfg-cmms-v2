@@ -37,3 +37,17 @@ html.dark .r4102{--cc-alert:#ff9299}
 .r4111-legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:11px;color:var(--text-2);margin-top:8px}
 .r4111-empty{min-height:0}.r4111-empty p{margin:8px 0}.r4111-scroll:focus-visible{outline:2px solid var(--accent,#668fcd)}
 @media(max-width:700px){.r4111-chart{padding:9px}.r4111-chartframe{grid-template-columns:43px minmax(0,1fr)}}
+
+/* R4111.4 managerial comparison and Pareto */
+.r4102 .r4112-management{grid-column:1/-1}
+.r4112-tablewrap{overflow-x:auto;margin:12px 0}
+.r4112-table{width:100%;border-collapse:collapse;min-width:540px}
+.r4112-table th,.r4112-table td{padding:8px;text-align:right;border-bottom:1px solid var(--border-2,#7775);white-space:normal}
+.r4112-table th{color:var(--text-2);background:var(--surface-2)}
+.r4112-pareto{display:grid;gap:8px;margin:12px 0}
+.r4112-pareto-row{display:grid;grid-template-columns:minmax(100px,1.3fr) minmax(40px,1fr) 58px minmax(40px,1fr) 58px;gap:8px;align-items:center;font-size:12px}
+.r4112-pareto-row>span{overflow-wrap:anywhere}
+.r4112-pareto-track{height:12px;background:var(--surface-3);border-radius:3px;overflow:hidden}
+.r4112-pareto-track i{height:100%;background:#668fcd;display:block}
+.r4112-pareto-track.cumulative i{background:#438d78}
+@media(max-width:600px){.r4112-pareto-row{grid-template-columns:minmax(72px,1fr) minmax(32px,1fr) 42px minmax(32px,1fr) 42px;gap:4px;font-size:11px}}
