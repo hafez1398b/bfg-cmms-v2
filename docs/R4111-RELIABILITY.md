@@ -30,3 +30,5 @@ With DATABASE_URL explicitly set in an authorized environment, run `node scripts
 
 ## R4111.3 chart QA
 Shared chart renderer with common numeric baseline, accessible labels, explicit null/zero separation, no dummy bars for missing values, numeric axis, monthly MTTR bars, monthly MTBF bars, work-order volume/type and BD-duration charts. Full-width responsive chart sections and horizontal scroll to latest month; switching failure metric updates only chart (no loss of form state). 15 synthetic assertions passed in JS runtime. Browser preview uses synthetic fixtures; real authenticated browser and live DB acceptance still pending.
+
+- Chart-only browser acceptance: Chromium rendered a standalone preview containing the exact chartModel/chartHTML functions and added chart CSS (fingerprints matched the repository). Desktop 1400px and mobile 390px, missing versus zero markers, 72-month horizontal scroll, count/hour selection and light/dark preview checked; no page script errors. This is not authenticated application UI or live database acceptance.
