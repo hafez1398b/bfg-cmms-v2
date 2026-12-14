@@ -11,7 +11,7 @@
 /* R4112.2: preserve legacy login layout; only an optional compact widget. */
 #bfgOrgHealthLogin,#bfgOrgHealthMobile{display:none}
 #loginPage[data-bfg-login-appearance="gauge"] #bfgOrgHealthLogin{display:flex;justify-content:flex-end;margin-top:12px}
-#loginPage[data-bfg-login-appearance="classic"] #bfgOrgHealthLogin,#loginPage[data-bfg-login-appearance="classic"] #bfgOrgHealthMobile{display:none!important}
+
 .bfg-login-gauge{box-sizing:border-box;width:190px;max-width:100%;text-align:center;padding:8px 10px 6px;border:1px solid var(--gauge-border,#ffffff26);border-radius:12px;background:var(--gauge-bg,#071e3233);color:var(--gauge-text,#e6eef7)}
 .bfg-login-gauge h3{margin:0;font-size:12px;font-weight:700;color:inherit}
 .bfg-login-gauge svg{width:100%;height:auto;display:block;margin:4px auto 0}
@@ -25,3 +25,18 @@
 .bfg-login-pref select{max-width:100%;background:var(--surface-2);color:var(--text);border:1px solid var(--border-2);border-radius:6px;padding:5px}
 .bfg-login-pref small{flex-basis:100%}
 @media(max-width:920px){#loginPage[data-bfg-login-appearance="gauge"] #bfgOrgHealthLogin{display:none}#loginPage[data-bfg-login-appearance="gauge"] #bfgOrgHealthMobile{display:flex;justify-content:center;margin-top:10px;--gauge-text:var(--text);--gauge-border:var(--border-2);--gauge-bg:var(--surface-2);--gauge-scale:var(--text-3);--gauge-accent:var(--accent)}#bfgOrgHealthMobile .bfg-login-gauge{width:150px}}
+
+/* R4112.3: four evidence-backed gauges in the original KPI block. Classic keeps the same evidence. */
+#loginPage #bfgOrgHealthLogin{display:block!important;max-width:760px;margin-top:12px}
+#loginPage #bfgOrgHealthMobile{display:none!important}
+.bfg-audit-gauges{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;min-width:0}
+.bfg-audit-gauges .bfg-login-gauge{width:100%;max-width:none;padding:7px 4px;display:grid;align-content:start;gap:3px}
+.bfg-audit-gauges h3{font-size:11px;min-height:30px}
+.bfg-audit-gauges small{font-size:10px;overflow-wrap:anywhere}
+.bfg-audit-gauges .bfg-gauge-segment.accepted{stroke:#59ac8d}.bfg-audit-gauges .bfg-gauge-segment.warning{stroke:#d6ae5b}.bfg-audit-gauges .bfg-gauge-segment.rejected{stroke:#c96363}.bfg-audit-gauges .bfg-gauge-segment.unknown{stroke:#777b83}
+.bfg-gauge-limit{fill:none;stroke:currentColor;stroke-width:2}
+.bfg-audit-number{display:block;font-size:23px;margin:6px 0}
+.bfg-audit-note{font-size:10px!important;line-height:1.5;margin:6px 0!important;max-width:none!important}
+.r4102 [data-org-health] .bfg-audit-gauges{--gauge-text:var(--text);--gauge-border:var(--border-2);--gauge-bg:var(--surface-2);--gauge-accent:var(--accent)}
+@media(max-width:1250px){.bfg-audit-gauges{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:920px){#loginPage #bfgOrgHealthLogin{display:none!important}#loginPage #bfgOrgHealthMobile{display:block!important;margin-top:10px;--gauge-text:var(--text);--gauge-border:var(--border-2);--gauge-bg:var(--surface-2);--gauge-accent:var(--accent)}#bfgOrgHealthMobile .bfg-login-gauge{width:100%}}
