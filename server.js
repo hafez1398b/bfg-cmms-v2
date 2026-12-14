@@ -22,6 +22,7 @@ const { createModuleRouter, createModuleGate } = require('./server/module-routes
 const { createGenericDataHandlers } = require('./server/generic-data');
 const { createUserRouter } = require('./server/user-routes');
 const { createSupplierRouter } = require('./server/supplier-routes');
+const organizationHealth = require('./server/organization-health-r4112');
 require('dotenv').config();
 
 const seleneEnv = require('dotenv').parse(
@@ -94,6 +95,15 @@ function authFailure(res, error) {
     res.status(status).json({ error: status < 500 ? (error.code || 'REQUEST_FAILED') : 'AUTHENTICATION_UNAVAILABLE' });
 }
 
+// R4112: explicit public opt-in, aggregate-only, no operational data lookup or mutation.
+app.get('/api/public/organization-health', (_req,res)=>{
+    res.set('Cache-Control','private, no-store');res.json(organizationHealth.snapshot(process.env,true));
+});
+app.get('/api/organization-health', authenticateToken, authorize('work_order.view'), (req,res)=>{
+    res.set('Cache-Control','private, no-store');
+    if(req.user.role!=='admin')return res.status(403).json({error:'PERMISSION_DENIED'});
+    res.json({data:organizationHealth.snapshot(process.env,false)});
+});
 app.get('/api/auth/csrf', (req, res) => {
     sessions.ensureCsrfCookie(req, res);
     res.json({ ok: true });
