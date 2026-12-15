@@ -150,7 +150,7 @@ app.use('/api/users', createUserRouter({ pool, authenticateToken, hasPermission 
 // collection cannot trigger module-state or domain-data queries.
 app.use('/api', createModuleGate({ pool, sessions, service: moduleService }));
 
-app.use('/api/factory-explorer', createFactoryExplorer({pool,security,authenticateToken}));
+app.use('/api/factory-explorer', createFactoryExplorer({pool,security,authenticateToken,moduleService}));
 app.use('/api/suppliers', createSupplierRouter({pool,security}));
 app.use('/api/equipment', createEquipmentRouter({ pool, io, authenticateToken, aiRegistry: aiProviders, security, requestStorageDir:process.env.REQUEST_ATTACHMENT_DIR || path.join(__dirname, 'storage', 'request-files') }));
 app.use('/api', createMaintenanceRouter({ pool, security, moduleService, requestStorageDir:process.env.REQUEST_ATTACHMENT_DIR || path.join(__dirname, 'storage', 'request-files') }));
