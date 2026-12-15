@@ -64,7 +64,9 @@ test('schema.sql contains exactly one contract block identical to Migration 018,
   assert.ok(sparesStart > start, 'Migration 019 must follow the Phase 3-A block in schema.sql');
   const contractBlock = schema.slice(start, sparesStart).trim();
   assert.equal(contractBlock, migration.trim());
-  assert.equal(schema.slice(sparesStart).trim(), migration019.trim(), 'schema.sql must end with the exact Migration 019 contract');
+  const nextMigrationStart = schema.indexOf('-- Version-bound Selene confirmations and per-command review evidence. No asset backfill.', sparesStart);
+  assert.ok(nextMigrationStart > sparesStart, 'later review migration must follow Migration 019');
+  assert.equal(schema.slice(sparesStart, nextMigrationStart).trim(), migration019.trim(), 'Migration 019 must remain exact before later migrations');
 
   for (const source of [contractBlock]) {
     assert.doesNotMatch(source, /\bwork_order_id\b/i);
