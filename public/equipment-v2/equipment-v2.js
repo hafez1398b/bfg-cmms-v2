@@ -346,6 +346,7 @@
     const patterns=new Map();for(const r of nok){const k=String(r.effective.activity||'نامشخص').trim().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ');if(!patterns.has(k))patterns.set(k,[]);patterns.get(k).push(r);}
     return {direct,group,nok,ok,patterns:[...patterns.entries()].sort((a,b)=>b[1].length-a[1].length)};
   }
+  if(typeof HTMLElement==='function' && typeof customElements!=='undefined' && typeof customElements.define==='function' && typeof customElements.get==='function'){
   class R4107HistoryEvidence extends HTMLElement{
     async connectedCallback(){
       if(this.dataset.loaded)return;this.dataset.loaded='1';
@@ -382,6 +383,7 @@
     }
   }
   if(!customElements.get('bfg-r4107-history-evidence'))customElements.define('bfg-r4107-history-evidence',R4107HistoryEvidence);
+  }
 
   function monitoringAdvice(asset,failures){
     return `<section class="eqv2-subsection"><h3>تحلیل رخدادهای خرابی ثبت‌شده (مستقل از سوابق تاریخی)</h3>
