@@ -2,7 +2,7 @@
   'use strict';
   const root=window;
   const names={dash:'dashboard',equipment:'equipment',requests:'requests',wos:'work',pm:'pm',
-    plan:'planning',costs:'costs',docs:'documents',cal:'calibration',inv:'inventory'};
+    plan:'planning',costs:'costs',docs:'documents',cal:'calibration'};
   const titles={dashboard:'داشبورد کارخانه',equipment:'تجهیزات و اجزای مرتبط',requests:'درخواست‌های کار',
     work:'دستورکارها',history:'سوابق دستورکارهای تکمیل‌شده',pm:'برنامه‌های نگهداری',
     planning:'برنامه‌ریزی کارخانه',inventory:'قطعات یدکی مرتبط با تجهیزات',costs:'هزینه‌های دستورکار',documents:'اسناد تجهیزات',calibration:'کالیبراسیون و بازرسی'};
@@ -33,7 +33,8 @@
       if(value&&!slots.find(slot=>slot.number===value)?.id)control.title='دادهٔ کارخانه پس از تعریف و تخصیص دسترسی نمایش داده می‌شود';
       nav.append(control);
     }
-    if(selected&&activePage&&!['selene','kpi'].includes(activePage)&&!Object.hasOwn(names,activePage)){
+    if(activePage==='inv')nav.append(node('small','انبار مرکزی مشترک — مستقل از انتخاب کارخانه'));
+    else if(selected&&activePage&&!['selene','kpi'].includes(activePage)&&!Object.hasOwn(names,activePage)){
       nav.append(node('small','این صفحه نمای سراسری دارد'));
     }
   }
@@ -52,8 +53,7 @@
     paintBar();
     if(!refresh)return;
     const current=activePage||(typeof CUR==='string'?CUR:'dash');
-    const page=['dash','kpi','selene','plan'].includes(current)?current:(lastPage.get(selected)||current);
-    root.go(Object.hasOwn(names,page)||['kpi','selene'].includes(page)?page:'dash');
+    root.go(current);
   }
   async function openRecord(row){
     ++sequence;
@@ -154,7 +154,7 @@
       }
       if(view!=='dashboard'&&!data.unavailable)host.insertBefore(filterForm(view,filter,data.categories||[]),host.lastElementChild);
       if(view==='requests'&&!data.unavailable&&data.factory?.id&&root.can?.('requests','create'))host.insertBefore(button('＋ ثبت درخواست کار جدید',()=>root.openReqForm({factoryId:data.factory.id})),host.lastElementChild);
-      if(view==='inventory'&&root.BFGMRO)host.insertBefore(button('بانک مرکزی قطعات یدکی / سلن',()=>{select(null,false);root.go('inv');}),host.firstChild);
+      if(view==='inventory'&&root.BFGMRO)host.insertBefore(button('بانک مرکزی قطعات یدکی / سلن',()=>root.go('inv')),host.firstChild);
     }catch(error){
       if(id===sequence)host.lastElementChild.textContent='دریافت اطلاعات کارخانه انجام نشد.';
     }
@@ -181,7 +181,8 @@
       content().replaceChildren(node('h2','مرکز شاخص‌ها و پایش · '+factoryLabel(selected)),report,note,button('بازگشت به داشبورد کارخانه',()=>root.go('dash')));
       root.scrollTo(0,0);return;
     }
-    if(target==='plan'&&root.BFGBackend?.user?.role==='admin')return navigate.apply(this,arguments);
+    if(target==='inv')return navigate.apply(this,arguments);
+    if(!selected&&target==='plan'&&root.BFGBackend?.user?.role==='admin')return navigate.apply(this,arguments);
     if(selected&&Object.hasOwn(names,target)){
       if(root.BFGModules?.allows&&!root.BFGModules.allows(target))return navigate.apply(this,arguments);
       lastPage.set(selected,target);
