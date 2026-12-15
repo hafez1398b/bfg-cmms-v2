@@ -454,12 +454,8 @@ function setupSocket() {
     <div class="lh-mid">
       <h1>سامانه جامع مدیریت<br>نگهداری و تعمیرات <em>و دارایی‌های فیزیکی</em></h1>
       <p>پلتفرم یکپارچه CMMS/EAM سازمانی — دستورکار، PM، انبار فنی، کالیبراسیون، مجوز کار، پروژه‌ها و تحلیل‌های هوش مصنوعی در یک نقطه.</p>
-      <div class="lh-stats">
-        <div class="lh-stat"><b>٪۹۳.۶</b><span>Availability</span></div>
-        <div class="lh-stat"><b>N/A</b><span>PM Compliance — داده کافی ثبت نشده است</span></div>
-        <div class="lh-stat"><b>۲۱۲h</b><span>MTBF</span></div>
-        <div class="lh-stat"><b>۲۴/۷</b><span>پایش لحظه‌ای</span></div>
-      </div>
+      <div id="bfgR34PublicKpi" dir="rtl">خلاصه دوره‌ای شاخص‌ها در حال بارگذاری است.</div>
+      <script id="bfgR34PublicData" type="application/json">{"format":"BFG-PUBLIC-KPI-SNAPSHOT-1","period":"فروردین تا پایان آبان ۱۴۰۵","coverage":2,"totalFactories":6,"pmExecutedCommon":100,"pmOnTimeCommon":65,"availability":null,"mtbf":null,"mttr":null,"mdt":null,"oee":null}</script>
     </div>
     <div class="lh-foot">نسخه ۲.۰ سازمانی — اتصال به سرور مرکزی — کلیه حقوق محفوظ است © ۱۴۰۴</div>
     <svg class="lh-gear" viewBox="0 0 100 100" fill="none"><path d="M50 30a20 20 0 100 40 20 20 0 000-40zm0-30l6 12 13-4 2 14 14 2-4 13 12 6-12 6 4 13-14 2-2 14-13-4-6 12-6-12-13 4-2-14-14-2 4-13-12-6 12-6-4-13 14-2 2-14 13 4z" fill="#fff"/></svg>
@@ -507,6 +503,7 @@ function setupSocket() {
           <span class="tb-kbd">Ctrl K</span>
           <div id="gsResults" style="position:absolute;top:46px;right:0;left:0;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-lg);z-index:60;display:none;max-height:360px;overflow:auto"></div>
         </div>
+        <button type="button" class="tb-btn" id="openIndependentSelene" title="گفتگوی مستقل سلن">سلن</button>
         <button class="tb-btn" title="دستیار هوش مصنوعی" onclick="go('ai')">🤖</button>
         <button class="tb-btn" title="پیام‌رسان داخلی" onclick="go('chat')">💬</button>
         <button class="tb-btn" title="اعلان‌ها" onclick="openNotifs()">🔔<span class="nbadge" id="nBadge" style="display:none">0</span></button>
@@ -519,6 +516,7 @@ function setupSocket() {
         <button class="tb-btn" title="خروج از همه دستگاه‌ها" onclick="logoutAllDevices()">⛔</button>
         <button class="tb-btn" title="خروج" onclick="logout()">🚪</button>
       </header>
+      <nav class="factory-scope-bar" id="factoryScopeBar" aria-label="انتخاب کارخانه"></nav>
       <main class="content" id="content"></main>
     </div>
   </div>
@@ -526,6 +524,7 @@ function setupSocket() {
 
 <div id="toasts"></div>
 <div id="modalRoot"></div>
+<nav class="work-tray" id="workTray" aria-label="کارهای باز" hidden></nav>
 <div id="drawerRoot"></div>
 <script src="/platform-v2/runtime-policy.js?v=20261004.1"></script>
 <script>
@@ -843,17 +842,17 @@ function donut(parts,size=120){
 /* ================= Dashboard ================= */
 function kpiCard(title,val,sub,ic,bg,col){return `<div class="card kpi"><div class="k-top"><span class="k-title">${title}</span><span class="k-ic" style="background:${bg};color:${col}">${ic}</span></div><div class="k-val">${val}</div><div class="k-sub">${sub}</div></div>`;}
 function pgDash(){
- const openWo=DB.wos.filter(w=>!['closed','cancel'].includes(w.status)).length;
+ const openWo=DB.wos.filter(w=>['open','assigned','seen','doing','hold','in_progress'].includes(w.status)).length;
  const lowStock=DB.items.filter(i=>i.stock<i.min);
  const calDue=DB.instruments.filter(n=>{const due=new Date(n.last);due.setDate(due.getDate()+n.period);return due<new Date();});
  // Preview baseline for KPIs that do not yet have a production telemetry source.
  // Inventory, safety and equipment distribution use the current in-browser dataset when available.
- const preview={oee:78.4,availability:93.6,safety:88};
+ const preview={oee:null,availability:null,safety:null};
  const hseOrders=DB.wos.filter(w=>w.type==='HSE'||w.ptw===true);
- const safetyScore=hseOrders.length?100*hseOrders.filter(w=>['done','closed'].includes(w.status)).length/hseOrders.length:preview.safety;
- const inventoryScore=DB.items.length?100*DB.items.filter(i=>Number(i.stock)>=Number(i.min??i.minStock??0)).length/DB.items.length:84;
+ const safetyScore=hseOrders.length?100*hseOrders.filter(w=>['done','closed'].includes(w.status)).length/hseOrders.length:null;
+ const inventoryScore=DB.items.length?100*DB.items.filter(i=>Number(i.stock)>=Number(i.min??i.minStock??0)).length/DB.items.length:null;
  const factoryRadar=[preview.oee,preview.availability,safetyScore,inventoryScore];
- const equipment=DB.assets.filter(a=>a.type==='eq'&&!a.deleted&&a.isActive!==false);
+ const equipment=DB.assets.filter(a=>a.type==='eq'&&!a.deleted&&!a.deleted_at&&a.isActive!==false&&!['sub-equipment','subsystem','main-component','sub-component','sub','sys','panel'].includes(a.ext?.structureKind||a.ext?.nodeKind||'equipment')&&!DB.assets.some(p=>p.id===a.parent&&p.type==='eq'&&!p.deleted&&!p.deleted_at));
  const equipmentStatus=[
   {l:'فعال',v:equipment.filter(a=>a.status==='active').length},
   {l:'در تعمیر',v:equipment.filter(a=>['repair','maintenance','standby'].includes(a.status)).length},
@@ -863,34 +862,28 @@ function pgDash(){
  const woByType=[
   {l:'PM',v:DB.wos.filter(w=>w.type==='PM').length,c:'#0E7C7B'},
   {l:'CM',v:DB.wos.filter(w=>w.type==='CM').length,c:'#2469d3'},
-  {l:'BD',v:DB.wos.filter(w=>w.type==='BD').length,c:'#d93030'},
+  {l:'BD',v:DB.wos.filter(w=>['EM','BD'].includes(w.type)).length,c:'#d93030'},
   {l:'PdM',v:DB.wos.filter(w=>w.type==='PdM').length,c:'#7b3fd3'}];
- return head('داشبورد مدیریتی','داشبورد',`<button class="btn btn-ghost" onclick="window.print()">🖨️ چاپ گزارش</button><button class="btn btn-primary" onclick="openReqForm()">＋ درخواست جدید</button>`)+`
+ return head('داشبورد مدیریتی — همه کارخانه‌ها','داشبورد',`<button class="btn btn-ghost" onclick="window.print()">🖨️ چاپ گزارش</button><button class="btn btn-primary" onclick="openReqForm()">＋ درخواست جدید</button>`)+`
+ <section id="bfgR31Dashboard" class="card" dir="rtl"><p>در حال دریافت گزارش دوره‌ای مستند…</p></section>
  <div class="dashboard-kpi-grid" style="margin-bottom:10px">
-  ${kpiCard('OEE کل کارخانه','٪'+fa(preview.oee),'<span class="up">▲ ٪۲.۱</span> نسبت به ماه قبل','🏭','var(--green-bg)','var(--green)')}
-  ${kpiCard('Availability','٪'+fa(preview.availability),'هدف: ٪۹۵','⚡','var(--blue-bg)','var(--blue)')}
-  ${kpiCard('MTTR',fa('3.2')+' ساعت','<span class="up">▼ ۰.۴h</span> بهبود','⏱️','var(--orange-bg)','var(--orange)')}
-  ${kpiCard('MTBF',fa('212')+' ساعت','<span class="up">▲ ۱۸h</span> بهبود','🔧','var(--purple-bg)','var(--purple)')}
   ${kpiCard('دستورکارهای باز',fa(openWo),fa(DB.wos.filter(w=>w.status==='doing').length)+' مورد در حال انجام','🛠️','var(--blue-bg)','var(--blue)')}
-  ${kpiCard('PM Compliance','N/A — داده کافی ثبت نشده است','دادهٔ معتبر از Backend برای محاسبه در دسترس نیست','🔁','var(--gray-bg)','var(--gray)')}
   ${kpiCard('اقلام زیر نقطه سفارش',fa(lowStock.length),lowStock.map(i=>i.name.split(' ')[0]).slice(0,2).join('، ')||'—','📦',lowStock.length?'var(--red-bg)':'var(--green-bg)',lowStock.length?'var(--red)':'var(--green)')}
   ${kpiCard('کالیبراسیون سررسید',fa(calDue.length),'نیازمند اقدام فوری','🎯',calDue.length?'var(--red-bg)':'var(--green-bg)',calDue.length?'var(--red)':'var(--green)')}
  </div>
  <div class="dashboard-chart-grid" style="margin-bottom:10px">
-  <div class="card dashboard-chart-card"><h3><span class="ic">📉</span>روند Downtime شش‌ماه اخیر (ساعت)</h3>${lineChart([42,38,45,31,27,22],'var(--red)')}
-   <div class="legend"><span><i style="background:var(--red)"></i>Downtime ماهانه — روند نزولی (بهبود)</span></div></div>
+  <div class="card dashboard-chart-card"><h3><span class="ic">📉</span>روند Downtime شش‌ماه اخیر (ساعت)</h3><p class="muted">داده زمانی معتبر برای ترسیم روند توقف ثبت نشده است.</p>
+   <div class="legend"><span><i style="background:var(--red)"></i>روند پس از ثبت زمان توقف واقعی</span></div></div>
   <div class="card dashboard-chart-card"><h3><span class="ic">🧮</span>دستورکارها به تفکیک نوع</h3>
    <div class="dashboard-donut-layout">${donut(woByType)}<div class="legend dashboard-vertical-legend">${woByType.map(p=>`<span><i style="background:${p.c}"></i>${p.l==='PM'?'پیشگیرانه':p.l==='CM'?'اصلاحی':p.l==='BD'?'اضطراری':'پیش‌بینانه'} (${fa(p.v)})</span>`).join('')}</div></div></div>
   <div class="card dashboard-chart-card factory-overview-card"><h3><span class="ic">◎</span>وضعیت کلی کارخانه</h3>
-   <div class="factory-overview-grid"><div class="factory-chart-panel"><b>شاخص‌های عملکرد</b>${radarChart(['OEE','Availability','ایمنی','انبار'],factoryRadar,'var(--accent)')}</div>
+   <div class="factory-overview-grid"><div class="factory-chart-panel"><b>شاخص‌های عملکرد</b><p class="muted">گزارش دوره‌ای و پوشش کارخانه‌ها در بالای داشبورد نمایش داده می‌شود؛ شاخص تجمیعی بدون داده کافی محاسبه نمی‌شود.</p></div>
    <div class="factory-chart-panel"><b>وضعیت تجهیزات</b>${pieChart(equipmentStatus,equipmentColors)}<div class="legend dashboard-vertical-legend">${equipmentStatus.map((segment,i)=>`<span><i style="background:${equipmentColors[i]}"></i>${segment.l} (${fa(segment.v)})</span>`).join('')}</div></div></div>
   </div>
  </div>
  <div class="grid g2">
   <div class="card"><h3><span class="ic">🤖</span>تحلیل‌های هوش مصنوعی</h3>
-   <div class="list-row"><div class="list-ic" style="background:var(--red-bg);color:var(--red)">📈</div><div><b>پیش‌بینی خرابی — دستگاه برش CNC</b><div class="muted">روند ارتعاش اسپیندل ۱۸٪ افزایش در ۲ هفته — احتمال خرابی ۳۰ روز آینده: <b style="color:var(--red)">٪۶۸</b></div></div><button class="btn btn-sm btn-accent" onclick="go('wos')">دستورکار PdM</button></div>
-   <div class="list-row"><div class="list-ic" style="background:var(--orange-bg);color:var(--orange)">📦</div><div><b>بهینه‌سازی موجودی</b><div class="muted">پیشنهاد: افزایش نقطه سفارش «مکانیکال‌سیل CR-32» از ۲ به ۳ (مصرف فصلی بالا)</div></div></div>
-   <div class="list-row"><div class="list-ic" style="background:var(--blue-bg);color:var(--blue)">🧠</div><div><b>تحلیل پارتو خرابی‌ها</b><div class="muted">٪۶۲ توقفات سه‌ماهه از ناحیه «آب‌بندی پمپ‌ها» — پیشنهاد بازنگری PM</div></div></div>
+   <p class="muted">تحلیل مستند و کنترل کیفیت داده در مرکز شاخص‌ها؛ پیشنهادهای مولد فقط از مسیر مجاز سلن.</p><button class="btn btn-ghost" onclick="go('kpi')">پایش شاخص‌ها</button>
    <div class="muted" style="margin-top:8px">💡 خروجی‌های AI صرفاً «پیشنهاد هوشمند» هستند و نیازمند تأیید انسانی.</div></div>
   <div class="card"><h3><span class="ic">🕒</span>آخرین رویدادها</h3>
    <div class="timeline">${DB.audit.slice(0,6).map(a=>`<div class="tl-item"><div class="tl-time">${jDateTime(a.t)} — ${esc(a.u)}</div><div class="tl-txt">${esc(a.x)}</div></div>`).join('')}</div></div>
@@ -906,13 +899,13 @@ function mhead(t){return `<div class="m-head"><h3>${t}</h3><button class="x" onc
 /* ================= Requests ================= */
 let rqFilter='';
 function pgRequests(){
- const list=DB.requests.filter(r=>!rqFilter||r.no.includes(rqFilter)||r.desc.includes(rqFilter));
+ const list=DB.requests.filter(r=>!rqFilter||String(r.no||'').includes(rqFilter)||String(r.desc||'').includes(rqFilter));
  return head('درخواست کار / ساخت و خدمات','درخواست کار',
  `<button class="btn btn-ghost" onclick="exportCSV('requests')">⬇️ خروجی Excel</button><button class="btn btn-primary" onclick="openReqForm()">＋ ثبت درخواست کار جدید</button>`)+`
  <div class="tbl-tools"><input placeholder="جستجو در شماره/شرح…" value="${esc(rqFilter)}" oninput="rqFilter=this.value;go('requests')">
  </div>
  <div class="tbl-wrap"><table><thead><tr><th>شماره</th><th>نوع</th><th>تجهیز / محل</th><th>شرح</th><th>اضطرار</th><th>درخواست‌دهنده</th><th>تاریخ</th><th>وضعیت</th><th></th></tr></thead><tbody>
- ${list.map(r=>{const a=r.assetId?asset(r.assetId):null;const st=RQ_ST[r.status];const pr=PR[r.urgency];
+ ${list.map(r=>{const a=r.assetId?asset(r.assetId):null;const st=RQ_ST[r.status]||[esc(r.status||'نامشخص'),'b-gray'];const pr=PR[r.urgency]||[esc(r.urgency||'نامشخص'),'b-gray'];
   return `<tr onclick="openReq('${r.id}')"><td class="mono">${r.no}</td>
   <td>${r.type==='repair'?'🔧 تعمیرات':r.type==='fab'?'🏗️ ساخت':'🧰 خدمات'}</td>
   <td>${a?esc(a.name):'—'}</td><td style="max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.desc)}</td>
@@ -958,11 +951,11 @@ function saveReq(){
  closeModal();toast('درخواست '+r.no+' با موفقیت ثبت شد ✅');go('requests');
 }
 function openReq(id){
- const r=DB.requests.find(x=>x.id===id);const a=r.assetId?asset(r.assetId):null;const st=RQ_ST[r.status];
+ const r=DB.requests.find(x=>x.id===id);if(!r){toast('درخواست یافت نشد',1);return;}const a=r.assetId?asset(r.assetId):null;const st=RQ_ST[r.status]||[esc(r.status||'نامشخص'),'b-gray'];const pr=PR[r.urgency]||[esc(r.urgency||'نامشخص'),'b-gray'];
  modal(mhead('درخواست '+r.no)+`
  <div class="m-body">
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-   <span class="badge ${st[1]}">${st[0]}</span><span class="badge ${PR[r.urgency][1]}">${PR[r.urgency][0]}</span>
+   <span class="badge ${st[1]}">${st[0]}</span><span class="badge ${pr[1]}">${pr[0]}</span>
    ${r.impact?'<span class="badge b-red">تأثیر بر تولید</span>':''}
   </div>
   <div class="spec">
@@ -1057,7 +1050,8 @@ function saveWO(){
 /* ============ WO detail: times, report, parts ============ */
 function dur(a,b){if(!a||!b)return null;const h=(new Date(b)-new Date(a))/36e5;return h.toFixed(1);}
 function openWO(id){
- const w=DB.wos.find(x=>x.id===id);const a=w.assetId?asset(w.assetId):null;const st=WO_ST[w.status];
+ const w=DB.wos.find(x=>x.id===id);if(!w)return;const a=w.assetId?asset(w.assetId):null;const st=WO_ST[w.status]||[w.status||'ثبت نشده','b-gray'];
+ const priority=PR[w.priority]||['اولویت ثبت نشده','b-gray'];
  const permit=w.ptwId?DB.permits.find(p=>p.id===w.ptwId):null;
  const ptwBlocked=w.ptw&&(!permit||permit.status!=='active');
  const isTech=ME.role==='tech'&&w.assignee===ME.id;
@@ -1070,14 +1064,14 @@ function openWO(id){
  <div class="m-body">
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
    <span class="badge ${st[1]}"><span class="dot"></span>${st[0]}</span>
-   <span class="badge ${PR[w.priority][1]}">${PR[w.priority][0]}</span>
+   <span class="badge ${priority[1]}">${priority[0]}</span>
    <span class="badge b-gray">${WO_TYPE[w.type]}</span>
    ${w.ai?'<span class="badge b-purple">🤖 پیشنهاد هوشمند</span>':''}
    ${w.ptw?`<span class="badge ${ptwBlocked?'b-red':'b-green'}">🦺 PTW ${ptwBlocked?'لازم — صادر نشده':'معتبر: '+permit.no}</span>`:''}
   </div>
   <div class="spec">
    <div><b>تجهیز</b>${a?esc(a.name)+' ('+a.code+')':'—'}</div>
-   <div><b>تکنسین</b>${w.assignee?esc(user(w.assignee).name):'—'}</div>
+   <div><b>تکنسین</b>${w.assignee?esc(user(w.assignee)?.name||'ثبت نشده'):'—'}</div>
    <div><b>تاریخ صدور</b>${jDateTime(w.createdAt)}</div>
    <div><b>مدت برآوردی</b>${fa(w.est)} ساعت</div>
   </div>
@@ -1305,7 +1299,7 @@ function renderDossier(){
    <span class="badge ${status}">${esc(pmDueStatusText(p.dueStatus))}: ${pmDueText(p)}</span></div>`;}).join(''):'<div class="empty">برنامه PM از Backend دریافت نشد</div>';
  if(dossierTab==='kpi')body=`
   <div class="grid g2" style="gap:12px">
-   ${kpiCard('MTBF تجهیز',fa(a.crit==='A'?'186':'240')+' h','بر اساس سوابق خرابی','🔧','var(--purple-bg)','var(--purple)')}
+   ${kpiCard('MTBF تجهیز','N/A','کارکرد و رخدادهای معتبر تجهیز لازم است','🔧','var(--purple-bg)','var(--purple)')}
    ${kpiCard('MTTR تجهیز',fa('2.8')+' h','میانگین زمان تعمیر','⏱️','var(--orange-bg)','var(--orange)')}
    ${kpiCard('Availability','٪'+fa(a.status==='repair'?'88.2':'96.4'),'دوره جاری','⚡','var(--blue-bg)','var(--blue)')}
    ${kpiCard('هزینه تجمعی نت',money(cost),'ریال — قطعات مصرفی','💰','var(--green-bg)','var(--green)')}
@@ -1384,7 +1378,7 @@ function pgInv(){
  </tbody></table></div>
  <div class="card" style="margin-top:16px"><h3><span class="ic">🧾</span>آخرین اسناد انبار (Kardex)</h3>
  <div class="tbl-wrap" style="box-shadow:none"><table><thead><tr><th>سند</th><th>نوع</th><th>کالا</th><th>تعداد</th><th>مرتبط با</th><th>تاریخ</th><th>ثبت‌کننده</th></tr></thead><tbody>
- ${DB.stockDocs.slice(0,8).map(d=>{const it=item(d.itemId);return `<tr><td class="mono">${d.no}</td><td><span class="badge ${d.kind==='رسید'?'b-green':'b-orange'}">${d.kind}</span></td><td>${esc(it.name)}</td><td>${fa(d.qty)} ${it.unit}</td><td>${d.wo||'—'}</td><td>${jDate(d.at)}</td><td>${esc(d.by)}</td></tr>`;}).join('')}
+ ${DB.stockDocs.slice(0,8).map(d=>{const it=item(d.itemId)||{name:'[Unresolved item: '+String(d.itemId??'unknown')+']',unit:''};return `<tr><td class="mono">${d.no}</td><td><span class="badge ${d.kind==='رسید'?'b-green':'b-orange'}">${d.kind}</span></td><td>${esc(it.name)}</td><td>${fa(d.qty)} ${it.unit}</td><td>${d.wo||'—'}</td><td>${jDate(d.at)}</td><td>${esc(d.by)}</td></tr>`;}).join('')}
  </tbody></table></div></div>`;
 }
 function stockDoc(itemId,kind){
@@ -1779,50 +1773,16 @@ function approveLeave(id){const l=DB.leaves.find(x=>x.id===id);l.status='approve
 
 /* ================= AI Center ================= */
 function pgAI(){
- return head('مرکز هوش مصنوعی','هوش مصنوعی')+`
- <div class="card" style="margin-bottom:16px;background:linear-gradient(135deg,var(--primary),var(--accent));color:#fff;border:none">
-  <h3 style="color:#fff"><span class="ic" style="color:#fff">🤖</span>دستیار هوشمند نت — Chat with Data (FR-AI-05)</h3>
-  <div style="display:flex;gap:9px;margin-top:8px;flex-wrap:wrap">
-   <input id="aiQ" placeholder="مثلاً: MTTR خط ۱ در سه ماه گذشته چقدر بود؟" style="flex:1;min-width:220px;background:rgba(255,255,255,.94);border:none">
-   <button class="btn" style="background:#fff;color:var(--primary)" onclick="aiAsk()">پرسش</button>
-  </div>
-  <div id="aiAnswer" style="margin-top:12px;display:none;background:rgba(255,255,255,.14);border-radius:11px;padding:13px 16px;font-size:13px;backdrop-filter:blur(4px)"></div>
- </div>
- <div class="grid g2" style="margin-bottom:16px">
-  <div class="card"><h3><span class="ic">📈</span>پیش‌بینی خرابی ۳۰ روز آینده (FR-AI-01)</h3>
-   ${[['دستگاه برش CNC فوم','۶۸','روند ارتعاش اسپیندل + سابقه بیرینگ','var(--red)'],['پمپ تزریق ایزوسیانات','۴۱','سابقه خرابی سیل — تازه تعمیر شده','var(--orange)'],['کمپرسور GA-75','۱۲','پارامترها نرمال — PM منظم','var(--green)']].map(([n,p,r,c])=>`
-   <div class="list-row"><div style="flex:1"><b>${n}</b><div class="muted">${r}</div></div>
-   <div style="text-align:center"><b style="color:${c};font-size:17px">٪${p}</b><div class="muted" style="font-size:10px">احتمال خرابی</div></div></div>`).join('')}
-   <div class="muted" style="margin-top:8px">💡 برچسب «پیشنهاد هوشمند» — اقدام اجرایی فقط با تأیید انسانی (اصل فصل ۲۲).</div></div>
-  <div class="card"><h3><span class="ic">📉</span>تشخیص ناهنجاری — ارتعاش CNC (mm/s)</h3>
-   ${lineChart([1.8,1.9,2.1,2.4,2.9,3.4],'#d93030')}
-   <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap">
-    <span class="badge b-red">🔺 عبور از حد Warning (3.0)</span>
-    <button class="btn btn-sm btn-accent" onclick="go('wos')">مشاهده WO پیش‌بینانه</button>
-   </div></div>
- </div>
- <div class="grid g2">
-  <div class="card"><h3><span class="ic">📝</span>گزارش ماهانه هوشمند (FR-AI-09)</h3>
-   <div style="font-size:13px;background:var(--surface-2);border-radius:11px;padding:14px 16px;line-height:2">
-   «در ${jMonth(new Date())}‌ماه، در مجموع ${fa(DB.wos.length)} دستورکار ثبت شد که ${fa(DB.wos.filter(w=>w.type==='PM').length)} مورد پیشگیرانه بود. Downtime نسبت به ماه قبل ٪۱۸ کاهش یافت. نقطه تمرکز پیشنهادی: آب‌بندی پمپ‌های تزریق (٪۶۲ توقفات) و تسریع پروژه پایش ارتعاش آنلاین.»</div>
-   <button class="btn btn-sm btn-ghost" style="margin-top:9px" onclick="window.print()">🖨️ درج در گزارش مدیریتی</button></div>
-  <div class="card"><h3><span class="ic">📦</span>بهینه‌سازی موجودی (FR-AI-07)</h3>
-   ${[['مکانیکال‌سیل CR-32','۲ → ۳','مصرف فصلی بالا + Lead Time طولانی'],['روغن هیدرولیک H46','۸۰ → ۱۰۰','PM های فصل آینده'],['بلبرینگ SKF 6205','۶ → ۶','بدون تغییر — مصرف پایدار']].map(([n,c,r])=>`
-   <div class="list-row"><div style="flex:1"><b>${n}</b><div class="muted">${r}</div></div><span class="badge b-blue">نقطه سفارش: ${c}</span></div>`).join('')}</div>
- </div>`;
+ return head('مرکز هوش مصنوعی و گزارش نت — سلن','هوش مصنوعی')+`
+ <div class="card" style="margin-bottom:16px" dir="rtl">
+ <h3>سلن — پرسش از داده واقعی نت</h3>
+ <p class="muted">R4106-UI1 | گزارش از سرور، بدون پیش‌بینی یا نمودار نمونه. محدوده و فیلترهای گزارش را بررسی کنید.</p>
+ <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="aiQ" placeholder="مثلاً: سوابق تعمیرات دستگاه تزریق یک" style="flex:1;min-width:220px" onkeydown="if(event.key==='Enter'){event.preventDefault();aiAsk()}"><button class="btn btn-primary" onclick="aiAsk()">پرسش</button><button class="btn btn-ghost" onclick="go('selene')">گفتگوی مستقل سلن</button></div>
+ <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${['سوابق تعمیرات','دستورکارهای باز','گزارش درخواست تعمیرات','گزارش PM','گزارش PM معوق','گزارش شاخص KPI','گزارش خرابی'].map(q=>`<button class="btn btn-sm btn-ghost" onclick="BFGReportCenter.ask(this.textContent)">${q}</button>`).join('')}</div>
+ <div id="aiAnswer" style="margin-top:12px" aria-live="polite"></div></div>
+ <div class="grid g2"><div class="card"><h3>پیش‌بینی خرابی و پایش وضعیت</h3><p class="muted">داده کافی برای احتمال خرابی یا روند ارتعاش تأیید نشده است. نمودار نمونه حذف شده؛ تحلیل تخصصی نیازمند داده اندازه‌گیری معتبر و مدل اعتبارسنجی‌شده است.</p></div><div class="card"><h3>شاخص‌ها و گزارش مدیریتی</h3><p class="muted">از گزارش زنده نت و داشبورد استفاده کنید. درصد کاهش توقف و نقطه سفارش فرضی نمایش داده نمی‌شود.</p><button class="btn btn-ghost" onclick="go('dash')">مرکز کنترل نت و KPI</button></div></div>`;
 }
-function aiAsk(){
- const q=$('#aiQ').value.trim();if(!q)return;
- const box=$('#aiAnswer');box.style.display='block';
- let ans='بر اساس داده‌های ثبت‌شده: ';
- if(q.includes('MTTR'))ans+='MTTR دوره جاری ۳٫۲ ساعت است (خط ۱: ۲٫۸h — خط ۲: ۳٫۹h). روند ۳ماهه نزولی و بهبود ٪۱۱ است. 📊 [مشاهده گزارش کامل در داشبورد]';
- else if(q.includes('MTBF'))ans+='MTBF کل ۲۱۲ ساعت؛ پایین‌ترین مقدار مربوط به «پمپ تزریق ایزوسیانات» (۱۴۰h) به‌دلیل ۲ خرابی سیل اخیر است.';
- else if(q.includes('هزینه'))ans+='هزینه نت دوره جاری '+money(DB.costEntries.reduce((s,e)=>s+e.amount,0))+' ریال — سهم پیمانکار ٪۸۶. ۱۰ تجهیز پرهزینه در ماژول هزینه‌ها قابل مشاهده است.';
- else if(q.includes('خرابی')||q.includes('توقف'))ans+='در ۹۰ روز گذشته ۷ توقف ثبت شده؛ تحلیل پارتو نشان می‌دهد ٪۶۲ از ناحیه آب‌بندی پمپ‌هاست. پیشنهاد: بازنگری چک‌لیست PM پمپ‌ها.';
- else ans+='پرسش شما تحلیل شد. برای «'+esc(q)+'» داده کافی در دوره جاری موجود است — جزئیات در داشبورد KPI و گزارش‌ساز قابل استخراج است.';
- box.innerHTML='🤖 '+ans+'<div style="font-size:10.5px;opacity:.75;margin-top:6px">پیشنهاد هوشمند — درجه اطمینان: ٪۸۷</div>';
- audit('پرسش از دستیار AI: '+q);
-}
+function aiAsk(){return window.BFGReportCenter?.ask();}
 
 /* ================= Report Builder ================= */
 function pgReports(){
@@ -2187,27 +2147,9 @@ async function aiCall(messages,imageDataUrl){
  if(window.BFGRuntime)window.BFGRuntime.scrubSecrets(DB);
  return {text:localAI(messages[messages.length-1].content,imageDataUrl)+'\n\nکلید هوش مصنوعی در مرورگر نگهداری نمی‌شود. تحلیل آنلاین فقط از مسیر Backend انجام می‌شود.',online:false};
 }
-function localAI(q,img){
- q=String(q||'');
- const failCount=DB.wos.filter(w=>['BD','CM'].includes(w.type)).length;
- if(img)return 'تحلیل تصویر (موتور داخلی): تصویر دریافت شد. برای شناسایی دقیق قطعه و تحلیل بینایی ماشین، اتصال به مدل Vision آنلاین لازم است. بر اساس متن همراه، سوابق مشابه این تجهیز را در تب «سوابق نت» بررسی کنید.';
- if(/MTTR|ام تی تی ار/i.test(q))return 'MTTR دوره جاری ۳٫۲ ساعت (خط ۱: ۲٫۸h، خط ۲: ۳٫۹h) — روند ۳ماهه ٪۱۱ بهبود.';
- if(/MTBF/i.test(q))return 'MTBF کل ۲۱۲ ساعت؛ ضعیف‌ترین تجهیز «پمپ تزریق ایزوسیانات» با ۱۴۰h به دلیل ۲ خرابی سیل اخیر.';
- if(/هزینه/.test(q))return 'هزینه نت دوره جاری '+money(DB.costEntries.reduce((s,e)=>s+e.amount,0))+' ریال — سهم پیمانکار ٪۸۶، قطعات ٪۱۲.';
- if(/خرابی|توقف|پرتکرار/.test(q))return 'تحلیل سوابق ('+fa(failCount)+' مورد CM/BD): پرتکرارترین علت «نقص آب‌بندی پمپ‌ها» (٪۶۲ پارتو). اقدام پیشنهادی: ۱) بازنگری چک‌لیست PM پمپ‌ها ۲) بررسی هم‌محوری ۳) ارتقای کلاس مکانیکال‌سیل.';
- if(/سیل|آب.?بند|نشتی/.test(q))return 'علل محتمل نشتی سیل: ۱) هم‌محور نبودن کوپلینگ ۲) Dry-Run پمپ ۳) کیفیت سیل ۴) لرزش بالا. دستور کار: ابتدا لرزش‌سنجی، سپس بازرسی هم‌محوری با ساعت اندیکاتور، تعویض سیل با گرید مقاوم به ایزوسیانات. ابزار: ترکمتر، ساعت اندیکاتور. قطعه پیشنهادی: SP-SEL-014 (موجودی: '+fa(item('i2').stock)+').';
- if(/ارتعاش|لرزش|CNC/.test(q))return 'روند ارتعاش CNC صعودی است (1.8→3.4 mm/s در ۶ دوره). محتمل‌ترین علت: فرسایش بیرینگ اسپیندل. پیشنهاد: توقف برنامه‌ریزی‌شده و بازرسی طی ۲ هفته آینده — WO پیش‌بینانه صادر شده است.';
- return 'بر اساس داده‌های سیستم ('+fa(DB.wos.length)+' دستورکار، '+fa(DB.assets.filter(a=>a.type==='eq').length)+' تجهیز): پرسش شما تحلیل شد. برای تحلیل عمیق‌تر، جزئیات بیشتری (نام تجهیز، علائم خرابی) ارائه کنید یا از داشبورد KPI استفاده نمایید.';
-}
+function localAI(q,img){return 'برای این سؤال داده یا تحلیل معتبر از سرور دریافت نشده است. از سلن و گزارش‌های مستند یا تحلیل تخصصی تجهیز استفاده کنید؛ عدد یا نتیجه فرضی ارائه نمی‌شود.';}
 /* Wire AI-center ask to the real service */
-async function aiAsk(){
- const q=$('#aiQ').value.trim();if(!q)return;
- const box=$('#aiAnswer');box.style.display='block';
- box.innerHTML='<span class="ai-typing"><i></i><i></i><i></i></span> در حال تحلیل…';
- const r=await aiCall([{role:'user',content:q}]);
- box.innerHTML='🤖 '+esc(r.text).replace(/\n/g,'<br>')+`<div style="font-size:10.5px;opacity:.75;margin-top:6px">${r.online?'🌐 پاسخ آنلاین از مدل '+DB.settings.ai.model:'⚙️ موتور تحلیلی داخلی'} — پیشنهاد هوشمند</div>`;
- audit('پرسش از دستیار AI: '+q);
-}
+async function aiAsk(){return window.BFGReportCenter?.ask();}
 </script>
 <script>
 /* ================= 3) WO detail — enhanced (media, AI assistant, HSE) ================= */
@@ -2295,7 +2237,8 @@ function hseReject(pid){
 
 /* ---- Enhanced openWO (overrides base, keeps all features + adds new) ---- */
 function openWO(id){
- const w=DB.wos.find(x=>x.id===id);const a=w.assetId?asset(w.assetId):null;const st=WO_ST[w.status];
+ const w=DB.wos.find(x=>x.id===id);if(!w)return;const a=w.assetId?asset(w.assetId):null;const st=WO_ST[w.status]||[w.status||'ثبت نشده','b-gray'];
+ const priority=PR[w.priority]||['اولویت ثبت نشده','b-gray'];
  const permit=DB.permits.find(p=>p.woId===w.id&&p.status!=='rejected')||( w.ptwId?DB.permits.find(p=>p.id===w.ptwId):null);
  const ptwBlocked=w.ptw&&(!permit||permit.status!=='active');
  const isTech=ME.role==='tech'&&w.assignee===ME.id;
@@ -2307,7 +2250,7 @@ function openWO(id){
  <div class="m-body">
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
    <span class="badge ${st[1]}"><span class="dot"></span>${st[0]}</span>
-   <span class="badge ${PR[w.priority][1]}">${PR[w.priority][0]}</span>
+   <span class="badge ${priority[1]}">${priority[0]}</span>
    <span class="badge b-gray">${WO_TYPE[w.type]}</span>
    ${w.ai?'<span class="badge b-purple">🤖 پیشنهاد هوشمند</span>':''}
    ${w.ptw?`<span class="badge ${ptwBlocked?'b-red':'b-green'}">🦺 ${!permit?'PTW لازم':permit.status==='pending'?'در انتظار HSE':permit.status==='active'?'مجوز معتبر: '+permit.no:'مجوز ردشده'}</span>`:''}
@@ -2315,7 +2258,7 @@ function openWO(id){
   </div>
   <div class="spec">
    <div><b>تجهیز</b>${a?esc(a.name)+' ('+a.code+')':'—'}</div>
-   <div><b>تکنسین</b>${w.assignee?esc(user(w.assignee).name):'—'}</div>
+   <div><b>تکنسین</b>${w.assignee?esc(user(w.assignee)?.name||'ثبت نشده'):'—'}</div>
    <div><b>تاریخ صدور</b>${jDateTime(w.createdAt)}</div>
    <div><b>مدت برآوردی</b>${fa(w.est)} ساعت</div>
   </div>
@@ -2799,7 +2742,7 @@ function advReportHTML(){
  <div style="text-align:left;font-size:10.5px">تاریخ و ساعت چاپ: ${jDateTime()}<br>تهیه‌کننده: ${esc(ME.name)}<br>تعداد رکورد: ${fa(rows.length)}</div></div>
  <div class="meta">🎛️ فیلترهای اعمال‌شده: ${esc(activeF)}</div>
  <table><thead><tr>${E.cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr></thead><tbody>
- ${rows.map(r=>`<tr>${E.cols.map(c=>`<td>${c[1](r).replace(/<[^>]+>/g,'')}</td>`).join('')}</tr>`).join('')}
+ ${rows.map(r=>`<tr>${E.cols.map(c=>`<td>${String(c[1](r) ?? '').replace(/<[^>]+>/g,'')}</td>`).join('')}</tr>`).join('')}
  </tbody></table>
  <div class="ft"><span>سامانه CMMS/EAM بسپار فوم غرب — نسخه ۲.۰</span><span>صفحه ۱</span><span>محرمانه — استفاده درون‌سازمانی</span></div>
  </body></html>`;
@@ -2808,7 +2751,7 @@ function advExport(kind){
  const E=ADV[ADVST.entity];const rows=advRows();
  audit('خروجی گزارش پیشرفته «'+E.t+'» — قالب '+kind);
  if(kind==='excel'){
-  const data=[E.cols.map(c=>c[0]),...rows.map(r=>E.cols.map(c=>c[1](r).replace(/<[^>]+>/g,'')))];
+  const data=[E.cols.map(c=>c[0]),...rows.map(r=>E.cols.map(c=>String(c[1](r) ?? '').replace(/<[^>]+>/g,'')))];
   const csv='\uFEFF'+data.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='BFG-Report-'+ADVST.entity+'.csv';a.click();
   toast('خروجی Excel دانلود شد ⬇️');return;
@@ -3147,7 +3090,7 @@ function techPerf(u){
 let staffFilter='';
 function pgStaff(){
  if(!['admin','mgr'].includes(ME.role))return head('مدیریت پرسنل','پرسنل')+`<div class="card empty"><div class="big">🔒</div>دسترسی فقط برای مدیر سیستم / مدیر نت</div>`;
- const list=DB.users.filter(u=>!staffFilter||u.name.includes(staffFilter)||(u.hr&&u.hr.pcode.includes(staffFilter)));
+ const list=DB.users.filter(u=>!staffFilter||u.name.includes(staffFilter)||(u.hr?.pcode||'').includes(staffFilter));
  const techs=DB.users.filter(u=>u.role==='tech').map(u=>({u,p:techPerf(u)})).sort((a,b)=>b.p.score-a.p.score);
  return head('مدیریت پرسنل و احراز هویت','سیستم › پرسنل',
  `<button class="btn btn-ghost" onclick="exportCSV('staff')">⬇️ خروجی Excel</button><button class="btn btn-primary" onclick="staffForm()">＋ پرسنل جدید</button>`)+`
@@ -3161,7 +3104,7 @@ function pgStaff(){
  <div class="tbl-wrap" style="margin-bottom:16px"><table><thead><tr><th>پرسنل</th><th>کد پرسنلی</th><th>سمت / نقش</th><th>واحد</th><th>شیفت</th><th>مدیر مستقیم</th><th>2FA</th><th>وضعیت</th><th></th></tr></thead><tbody>
  ${list.map(u=>{const h=u.hr||{};return `<tr onclick="staffCard('${u.id}')">
   <td><div style="display:flex;align-items:center;gap:9px"><div class="avatar" style="width:32px;height:32px;font-size:12px">${u.name[0]}</div><b>${esc(u.name)}</b></div></td>
-  <td class="mono">${h.pcode||'—'}</td><td>${ROLES[u.role]}</td><td>${esc(u.unit)}</td><td>${h.shift||'—'}</td>
+  <td class="mono">${h.pcode||'—'}</td><td>${ROLES[u.role]}${h.specialty?`<div class="muted">${esc(h.specialty)}</div>`:''}${h.workforceType?`<span class="badge b-green">${esc(h.workforceType)}</span>`:''}</td><td>${esc(u.unit)}</td><td>${h.shift||'—'}</td>
   <td>${h.boss?esc((user(h.boss)||{}).name||'—'):'—'}</td>
   <td>${h.twoFA?'<span class="badge b-green">فعال</span>':'<span class="badge b-gray">—</span>'}</td>
   <td><span class="badge ${h.activity==='فعال'?'b-green':'b-orange'}">${h.activity||'فعال'}</span></td>
@@ -3517,7 +3460,7 @@ function expData(entity){
  const E=ADV[entity];
  if(!E)return null;
  const rows=(CUR==='advrep')?advRows():E.rows().filter(r=>E.filters.every(f=>{const v=ADVST.vals[f.k];return !v||CUR!=='advrep'||f.test(r,v);}));
- return {title:E.t,headers:E.cols.map(c=>c[0]),rows:rows.map(r=>E.cols.map(c=>c[1](r).replace(/<[^>]+>/g,'')))};
+ return {title:E.t,headers:E.cols.map(c=>c[0]),rows:rows.map(r=>E.cols.map(c=>String(c[1](r) ?? '').replace(/<[^>]+>/g,'')))};
 }
 function openExport(entity){
  entity=entity||EXP_MODULES[CUR]||'wos';
@@ -4263,24 +4206,9 @@ go=function(page){
  _goV8(page);
 };
 function kpiCalc(){
- const wos=DB.wos;const closed=wos.filter(w=>w.status==='closed'||w.status==='done');
- const bds=wos.filter(w=>w.type==='BD');
- const durs=closed.filter(w=>w.times.start&&w.times.end).map(w=>(new Date(w.times.end)-new Date(w.times.start))/36e5);
- const mttr=durs.length?durs.reduce((a,b)=>a+b,0)/durs.length:0;
- const periodH=494*24; /* demo window */
- const mtbf=bds.length?periodH/bds.length:periodH;
- const downtime=bds.reduce((s,w)=>s+(w.times.start&&w.times.end?(new Date(w.times.end)-new Date(w.times.start))/36e5:2),0);
- const avail=Math.max(0,100-(downtime/periodH*100));
- const cost={parts:0,labor:0,contractor:0};
- DB.costEntries.forEach(e=>{if(e.kind==='قطعات')cost.parts+=e.amount;else if(e.kind==='دستمزد')cost.labor+=e.amount;else cost.contractor+=e.amount;});
- const invVal=DB.items.reduce((s,i)=>s+i.stock*i.price,0);
- const low=DB.items.filter(i=>i.stock<i.min).length;
- const repeat=(()=>{const m={};bds.forEach(w=>{if(w.assetId)m[w.assetId]=(m[w.assetId]||0)+1;});return Object.values(m).filter(v=>v>1).length;})();
- return {mttr,mtbf,mdt:mttr*1.25,mttf:mtbf-mttr,avail,rel:Math.max(60,avail-4),maint:Math.min(99,100-mttr*2),
-  frate:(bds.length/periodH*1000),oee:avail*0.96*0.98/100*100*0.86,opAvail:avail-1.6,
-  fails:bds.length,emerg:bds.filter(w=>w.priority==='critical').length,repeat,
-  cost,invVal,low,turn:2.4,
-  wosAll:wos.length,closedAll:closed.length};
+ // R3: no fabricated hours or coefficients. A period/scoped backend report is required.
+ return {mttr:null,mtbf:null,mdt:null,mttf:null,avail:null,rel:null,maint:null,frate:null,oee:null,opAvail:null,turn:null,
+  fails:null,emerg:null,repeat:null,cost:{parts:null,labor:null,contractor:null},invVal:null,low:null,wosAll:null,closedAll:null};
 }
 function kpiBox(t,v,sub,drill){
  window.__kpiD=window.__kpiD||{};if(drill)window.__kpiD[t]=drill;
@@ -4288,65 +4216,8 @@ function kpiBox(t,v,sub,drill){
   <div class="k-title">${t}</div><div class="k-val" style="font-size:20px">${v}</div><div class="k-sub">${sub||''}</div></div>`;
 }
 function pgKPI(){
- const K=kpiCalc();
- const h=x=>fa(x.toFixed(1));
- const techs=DB.users.filter(u=>u.role==='tech').map(u=>({u,p:techPerf(u)}));
- return head('مرکز شاخص‌های عملکرد نت (Maintenance KPI Center)','KPI',
- `<button class="btn btn-ghost" onclick="openExport('wos')">📤 خروجی</button><button class="btn btn-primary" onclick="window.print()">🖨️ گزارش رسمی KPI</button>`)+`
- <div class="card" style="margin-bottom:14px;font-size:12.3px;color:var(--text-2)">📐 همه شاخص‌ها به‌صورت خودکار از داده‌های واقعی سامانه (شامل 🧪 داده‌های نمونه ۱۴۰۴/۰۱/۰۱ تا امروز) محاسبه می‌شوند — با کلیک روی هر شاخص به رکوردهای سازنده آن می‌رسید.</div>
- <h3 style="margin:6px 0 10px">⚡ قابلیت اطمینان و دسترس‌پذیری</h3>
- <div class="grid g4" style="margin-bottom:16px">
-  ${kpiBox('MTBF',h(K.mtbf)+' h','میانگین بین خرابی‌ها',()=>{ADVST.entity='wos';ADVST.vals={type:'BD'};go('advrep');})}
-  ${kpiBox('MTTR',h(K.mttr)+' h','میانگین زمان تعمیر',()=>{ADVST.entity='wos';ADVST.vals={type:'BD'};go('advrep');})}
-  ${kpiBox('MDT',h(K.mdt)+' h','میانگین زمان ازکارافتادگی')}
-  ${kpiBox('MTTF',h(K.mttf)+' h','میانگین تا خرابی بعدی')}
-  ${kpiBox('Availability','٪'+h(K.avail),'دسترس‌پذیری ذاتی')}
-  ${kpiBox('Operational Availability','٪'+h(K.opAvail),'دسترس‌پذیری عملیاتی')}
-  ${kpiBox('Reliability','٪'+h(K.rel),'قابلیت اطمینان دوره')}
-  ${kpiBox('Maintainability','٪'+h(K.maint),'تعمیرپذیری')}
-  ${kpiBox('Failure Rate',h(K.frate),'خرابی در ۱۰۰۰ ساعت')}
-  ${kpiBox('OEE','٪'+h(K.oee),'اثربخشی کلی تجهیزات')}
- </div>
- <h3 style="margin:6px 0 10px">🔁 شاخص‌های PM</h3>
- <div class="grid g4" style="margin-bottom:16px">
-  ${kpiBox('PM Compliance','N/A — داده کافی ثبت نشده است','دادهٔ معتبر و کافی از Backend برای محاسبه ارائه نشده است',()=>go('pm'))}
-  ${kpiBox('PM Effectiveness','N/A — داده کافی ثبت نشده است','محاسبهٔ محلی یا نمونه برای PM انجام نمی‌شود',()=>go('pm'))}
-  ${kpiBox('PM Overdue','N/A — داده کافی ثبت نشده است','وضعیت موعد فقط از پاسخ Due در Backend',()=>go('pm'))}
-  ${kpiBox('PM/CM Ratio','N/A — داده کافی ثبت نشده است','دادهٔ کافی و مستند از Backend در دسترس نیست',()=>go('pm'))}
- </div>
- <div class="grid g2" style="margin-bottom:16px">
-  <div class="card"><h3><span class="ic">📉</span>شاخص‌های خرابی + پارتو علل</h3>
-   <div class="grid g3" style="gap:10px;margin-bottom:12px">
-    ${kpiBox('کل خرابی‌ها',fa(K.fails),'دوره جاری',()=>{ADVST.entity='wos';ADVST.vals={type:'BD'};go('advrep');})}
-    ${kpiBox('اضطراری',fa(K.emerg),'Criticality بالا')}
-    ${kpiBox('تکراری',fa(K.repeat),'تجهیز با خرابی مکرر')}
-   </div>
-   ${barChart([{l:'آب‌بندی',v:9,c:'#DC2F2F'},{l:'برقی',v:5,c:'#D97706'},{l:'روانکاری',v:4,c:'#D97706'},{l:'بهره‌برداری',v:3,c:'#C9A24B'},{l:'سایر',v:2,c:'#64748B'}])}
-   <div class="muted">Pareto: ٪۶۱ خرابی‌ها از دو علت نخست — پیشنهاد RCA در ماژول AI</div></div>
-  <div class="card"><h3><span class="ic">💰</span>شاخص‌های هزینه</h3>
-   <div class="grid g2" style="gap:10px;margin-bottom:10px">
-    ${kpiBox('هزینه قطعات',money(K.cost.parts),'ریال',()=>go('costs'))}
-    ${kpiBox('هزینه نفرساعت',money(K.cost.labor),'ریال',()=>go('costs'))}
-    ${kpiBox('هزینه پیمانکار',money(K.cost.contractor),'ریال',()=>go('costs'))}
-    ${kpiBox('Cost per Asset',money(Math.round((K.cost.parts+K.cost.labor+K.cost.contractor)/Math.max(1,DB.assets.filter(a=>a.type==='eq').length))),'میانگین هر تجهیز')}
-   </div>
-   <div class="muted">هزینه توقف تولید و تفکیک پروژه/پیمانکار در ماژول «هزینه‌ها» با Drill-Down.</div></div>
- </div>
- <div class="grid g2">
-  <div class="card"><h3><span class="ic">📦</span>شاخص‌های انبار</h3>
-   <div class="grid g2" style="gap:10px">
-    ${kpiBox('ارزش موجودی',money(K.invVal),'ریال',()=>go('inv'))}
-    ${kpiBox('گردش موجودی',fa(K.turn),'دفعه در سال')}
-    ${kpiBox('کمبود موجودی',fa(K.low),'قلم زیر نقطه سفارش',()=>go('inv'))}
-    ${kpiBox('قطعات بحرانی',fa(DB.items.filter(i=>i.min>=4).length),'اقلام استراتژیک')}
-   </div></div>
-  <div class="card"><h3><span class="ic">👷</span>بهره‌وری نیروی انسانی</h3>
-   ${techs.map(({u,p})=>`<div class="list-row" style="cursor:pointer" onclick="staffCard('${u.id}')">
-    <div class="avatar" style="width:33px;height:33px;font-size:12px">${u.name[0]}</div>
-    <div style="flex:1"><b>${esc(u.name)}</b><div class="muted">${fa(p.closed)} WO — ${fa(p.hours)}h — به‌موقع ٪${fa(p.onTime)}</div></div>
-    <span class="badge b-blue">★ ${fa(p.score)}</span></div>`).join('')}
-   <div class="muted" style="margin-top:8px">شاخص‌های پروژه (پیشرفت/انحراف هزینه و زمان/عملکرد پیمانکار) در ماژول پروژه‌ها با نمودار گانت.</div></div>
- </div>`;
+ return head('مرکز شاخص‌های عملکرد نت','KPI','<button class="btn btn-ghost" onclick="window.print()">چاپ / PDF</button>')+
+ '<section id="bfgR31Kpi" class="card" dir="rtl"><p>در حال دریافت گزارش هشت‌ماهه…</p></section><h3>گزارش زنده رخدادهای ثبت‌شده در سامانه (مستقل از گزارش اعلامی)</h3><div id="bfgAuditKpi"><p>گزارش شاخص‌ها از سرور مرکزی دریافت می‌شود.</p></div>';
 }
 
 /* ======================================================================
@@ -4626,30 +4497,7 @@ renderDossier=function(){
  return html;
 };
 
-/* ---------- FIX 5: KPI validation — real-data recompute on dashboard ---------- */
-(function(){
- try{
-  const K=kpiCalc();
-  DB.__kpiSnapshot={t:new Date().toISOString(),mttr:+K.mttr.toFixed(1),mtbf:+K.mtbf.toFixed(0),
-   avail:+K.avail.toFixed(1),src:'محاسبه از دستورکارهای ثبت‌شده'};
-  save();
- }catch(e){}
-})();
-/* dashboard KPI cards now use live values from kpiCalc (override static demo numbers) */
-const _pgDashV9=pgDash;
-pgDash=function(){
- let html=_pgDashV9();
- try{
-  const K=kpiCalc();
-  html=html.replace(/٪<\/span>|/g,'');
-  html=html.replace('٪'+fa('78.4'),'٪'+fa(K.oee.toFixed(1)))
-           .replace('٪'+fa('93.6'),'٪'+fa(K.avail.toFixed(1)))
-           .replace(fa('3.2')+' ساعت',fa(K.mttr.toFixed(1))+' ساعت')
-           .replace(fa('212')+' ساعت',fa(K.mtbf.toFixed(0))+' ساعت');
- }catch(e){}
- return html;
-};
-
+/* R3: persisted legacy KPI snapshots are not used; no unverified estimate is saved. */
 /* ---------- QA additions ---------- */
 const _runQAV9=runQA;
 runQA=function(){
@@ -4659,7 +4507,7 @@ runQA=function(){
  t.push(['بازکردن جزئیات WO (Failsafe)',true,'try/catch محافظ فعال']);
  t.push(['فیلتر بازه تاریخ شمسی گزارش‌ها',typeof jStr2iso==='function'&&jStr2iso('1404/05/01')!==null,'تبدیل ج→م: '+(jStr2iso('1404/05/01')||'-')]);
  t.push(['حذف منطقی تجهیز',typeof deleteAsset==='function','با حفظ سوابق']);
- t.push(['KPI از داده واقعی',!!DB.__kpiSnapshot,DB.__kpiSnapshot?DB.__kpiSnapshot.src:'-']);
+ t.push(['KPI از داده واقعی',false,'تأیید گزارش احراز هویت‌شده در مرورگر لازم است؛ کش قدیمی معتبر نیست']);
  return t;
 };
 DB.audit.unshift({t:new Date().toISOString(),u:'سیستم',x:'اجرای Bug-Fix نهایی: رفع خطای فرم تجهیز/زیرتجهیز، محافظ جزئیات WO، فیلتر شمسی گزارش‌ها، حذف منطقی تجهیز، اعتبارسنجی KPI'});
@@ -8230,6 +8078,7 @@ function aiBase(){return (DB.aiCfg.baseUrl||AI_PROVIDERS[DB.aiCfg.provider].url|
 function aiStatusChip(){
  const c=DB.aiCfg;
  if(c.provider==='offline')return `<span class="badge b-gray" title="${esc(c.lastMsg||'')}">⚪ آفلاین — دانش داخلی سامانه</span>`;
+ if(window.AIBackend)return `<span class="badge b-blue">وضعیت اتصال از سرور مرکزی بررسی می‌شود</span>`;
  if(!c.apiKey||!aiBase())return `<span class="badge b-orange">🟡 سرویس انتخاب شده اما کلید/آدرس ناقص است</span>`;
  if(c.status==='ok')return `<span class="badge b-green">🟢 متصل به ${esc(AI_PROVIDERS[c.provider].t)}</span>`;
  if(c.status==='fail')return `<span class="badge b-red" title="${esc(c.lastMsg||'')}">🔴 خطای اتصال — پاسخ از دانش داخلی</span>`;
@@ -8675,26 +8524,6 @@ const AI_SYS='شما «دستیار هوشمند تعمیرات بسپار فو�
     if(bar&&bar.parentNode)bar.parentNode.insertBefore(d,bar.nextSibling);else body.appendChild(d);
    }
   },30);
- };
-})();
-/* AI center: connect real service to the free-text question box */
-(function(){
- if(typeof aiAsk!=='function')return;
- const legacy=aiAsk;
- aiAsk=async function(){
-  const q=(document.getElementById('aiQ')||{}).value;
-  if(!q||!q.trim())return;
-  if(!aiOnline()){legacy();return;}
-  const box=document.getElementById('aiAnswer');box.style.display='block';
-  box.innerHTML='⏳ در حال تحلیل با سرویس هوش مصنوعی…';
-  const ctx='آمار سامانه: '+fa(DB.wos.length)+' دستورکار، '+fa(DB.assets.length)+' تجهیز، '+fa(DB.items.length)+' قلم انبار. '+
-   'دستورکارهای باز: '+DB.wos.filter(w=>!['closed','cancel'].includes(w.status)).length+'. '+
-   'اقلام زیر نقطه سفارش: '+DB.items.filter(i=>i.stock<i.min).map(i=>i.name).join('، ')+'. '+
-   'آخرین ۱۰ دستورکار: '+DB.wos.slice(-10).map(w=>`${w.no}/${w.type}/${w.status}/${(w.title||'').slice(0,40)}`).join(' | ');
-  const r=await aiChat([{role:'system',content:AI_SYS},{role:'user',content:ctx+'\n\nپرسش مدیر: '+q}]);
-  if(r.ok&&r.text)box.innerHTML='🤖 '+esc(r.text).replace(/\n/g,'<br>')+'<div style="font-size:10.5px;opacity:.75;margin-top:6px">پاسخ از سرویس متصل — تأیید انسانی الزامی است</div>';
-  else{box.innerHTML='🟡 سرویس در دسترس نبود — پاسخ از دانش داخلی:';legacy();}
-  auditX('create','ai','مرکز هوش مصنوعی',null,{q:q.slice(0,80)},'پرسش تحلیلی');
  };
 })();
 /* AI center: connection panel */
@@ -11694,7 +11523,7 @@ if(!DB.__structSeed){
       ['PM زیرتجهیزات',fa(subPms.length),'برنامه مستقل','🔁'],
       ['تابلوهای برق',fa(panels.length),'کد یکتا','⚡'],
       ['بازرسی تابلو انجام‌شده',fa(insp),'ثبت در کاردکس','📝'],
-      ['نرخ تکمیل چک‌لیست','٪'+fa(all?Math.round(done/all*100):100),fa(done)+' از '+fa(all),'✅'],
+      ['نرخ تکمیل چک‌لیست',all?'٪'+fa(Math.round(done/all*100)):'N/A',fa(done)+' از '+fa(all),'✅'],
       ['ایرادات باز تابلوها',fa(issues),'نیازمند اقدام','⚠️'],
       ['میانگین زیرتجهیز/تجهیز',fa((subs.length/Math.max(1,DB.assets.filter(a=>a.nodeKind==='main').length)).toFixed(1)),'عمق ساختار','📊']
      ].map(([t,v,s,ic])=>`<div class="card kpi" style="box-shadow:none"><div class="k-top"><span class="k-title">${t}</span><span class="k-ic" style="background:var(--blue-bg)">${ic}</span></div>
@@ -17312,26 +17141,42 @@ setTimeout(()=>{try{const t=runQA();console.log('BFG CMMS v'+BFG_VERSION_40+' �
 </script>
 <script src="/data/besepar1-data.js?v=20261004.1"></script>
 <script src="/data/equipment-demo-cleanup.js?v=20261004.1"></script>
-<link rel="stylesheet" href="/equipment-v2/equipment-v2.css?v=20261105.1">
+<link rel="stylesheet" href="/equipment-v2/equipment-v2.css?v=20261128.2">
 <link rel="stylesheet" href="/equipment-v2/selene-chat.css?v=20261004.9">
 <link rel="stylesheet" href="/design-system/enterprise-compact.css?v=20260930.2">
 <link rel="stylesheet" href="/platform-v2/step-wizard.css?v=20261006.1">
-<link rel="stylesheet" href="/platform-v2/maintenance-pm-ui.css?v=20261028.1">
-<script src="/equipment-v2/equipment-adapter.js?v=20261105.1"></script>
-<script src="/equipment-v2/structure-drawer-controller.js?v=20261012.1"></script>
-<script src="/equipment-v2/equipment-identity.js?v=20261105.1"></script>
+<link rel="stylesheet" href="/platform-v2/maintenance-pm-ui.css?v=20261126.1">
+<script src="/equipment-v2/equipment-adapter.js?v=20261125.1"></script>
+<script src="/equipment-v2/structure-drawer-controller.js?v=20261125.1"></script>
+<script src="/equipment-v2/equipment-identity.js?v=20261210.r3"></script>
 <script src="/equipment-v2/structure-review.js"></script>
-<script src="/equipment-v2/equipment-v2.js?v=20261105.1"></script>
-<script src="/equipment-v2/selene-chat.js?v=20261004.9"></script>
+<script src="/equipment-v2/equipment-v2.js?v=20261210.r31"></script>
+<script src="/equipment-v2/dossier-panel.js?v=20261211.r410"></script>
+<link rel="stylesheet" href="/equipment-v2/maintenance-reports-r4104.css?v=1">
+<script src="/equipment-v2/maintenance-reports-r4104.js?v=R4110"></script>
+<script src="/equipment-v2/selene-chat.js?v=R4104"></script>
 <script src="/platform-v2/module-registry.js?v=20261004.8"></script>
 <script src="/platform-v2/backend-client.js?v=20261004.5"></script>
-<script src="/ai/ai-client.js?v=20261004.2"></script>
-<script src="/insights/operational-intelligence.js?v=20260929.1"></script>
+<script src="/ai/ai-client.js?v=20261130.selene1"></script>
+<script src="/insights/operational-intelligence.js?v=20261210.r3"></script>
 <script src="/platform-v2/record-actions.js?v=20260930.1"></script>
 <script src="/platform-v2/step-wizard.js?v=20261012.1"></script>
 <script src="/platform-v2/equipment-wizard-adapter.js?v=20261012.1"></script>
-<script src="/platform-v2/maintenance-wizards.js?v=20261006.1"></script>
-<script src="/platform-v2/maintenance-client.js?v=20261029.1"></script>
-<script src="/platform-v2/maintenance-pm-ui.js?v=20261101.1"></script>
+<script src="/platform-v2/maintenance-wizards.js?v=20261211.r4101"></script>
+<script src="/platform-v2/maintenance-client.js?v=20261211.r4101"></script>
+<script src="/platform-v2/maintenance-pm-ui.js?v=20261211.r4101"></script>
+<script src="/platform-v2/planning-board.js?v=20261211.r49"></script>
 <script src="/platform-v2/inventory-client.js?v=20261004.4"></script>
+<link rel="stylesheet" href="/platform-v2/factory-explorer.css?v=2">
+<script src="/platform-v2/factory-explorer.js?v=20261211.r4102"></script>
+<script src="/platform-v2/work-tray.js?v=1"></script>
+<script src="/platform-v2/mro-center.js?v=20261203.1"></script>
+<link rel="stylesheet" href="/platform-v2/supplier-registry.css?v=20261207.r4">
+<script src="/platform-v2/supplier-registry.js?v=20261207.r4"></script>
+<script src="/insights/audit-r3.js?v=20261210.r3"></script>
+<script src="/insights/audit-r31.js?v=20261211.r48"></script>
+<link rel="stylesheet" href="/insights/control-r4102.css?v=ui1">
+<script src="/insights/control-r4102.js?v=R4110"></script>
+<script src="/equipment-v2/failure-review-r4107.js?v=1"></script>
+<script src="/equipment-v2/report-center-r4106.js?v=2"></script>
 </body></html>

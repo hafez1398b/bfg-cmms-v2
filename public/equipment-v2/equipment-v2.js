@@ -14,7 +14,7 @@
 
   const saved=readState();
   const E=window.EQV2={
-    view:'list',page:saved.page||1,limit:50,q:saved.q||'',factoryId:saved.factoryId||'',categoryId:saved.categoryId||'',
+    view:'list',page:1,limit:50,q:saved.q||'',factoryId:saved.factoryId||'',categoryId:saved.categoryId||'',
     status:saved.status||'',criticality:saved.criticality||'',sort:saved.sort||'sortOrder',direction:saved.direction||'asc',
     selected:saved.selected||null,columns:Array.isArray(saved.columns)&&saved.columns.length?saved.columns:DEFAULT_COLUMNS,
     scroll:{list:saved.listScroll||0,window:saved.windowScroll||0},
@@ -103,11 +103,85 @@
   const valueFor=(a,key)=>({code:a.code,name:a.name,factory:a.factory_name,location:a.location_name,category:a.category_name,model:a.model,maker:a.maker,status:a.status,crit:a.crit,health:a.health_score,lastPm:a.last_run,nextPm:a.next_pm,openWo:a.open_wo,cost:a.maintenance_cost})[key];
   function cell(a,key){const value=valueFor(a,key);if(key==='code')return`<span class="eqv2-code">${escText(value||'—')}</span>`;if(key==='name')return`<b>${escText(value||'—')}</b><div class="muted" style="font-size:9px">${escText(a.cls||'')}</div>`;if(key==='status'){const s=statusInfo(a);return`<span class="badge ${s[1]}"><span class="dot"></span>${escText(s[0])}</span>`;}if(key==='health')return value==null?'<span class="eqv2-na">داده کافی نیست</span>':`<b>${faText(Math.round(value))}</b>/۱۰۰`;if(key==='lastPm'||key==='nextPm')return value?formatDate(value):'<span class="eqv2-na">—</span>';if(key==='openWo')return value?`<span class="badge b-orange">${faText(value)}</span>`:'۰';if(key==='cost')return value==null?'<span class="eqv2-na">N/A</span>':money(value);return escText(value??'—');}
   const sortKey=key=>({crit:'criticality',factory:'name',location:'name',category:'name',maker:'name',model:'name',health:'name',lastPm:'updatedAt',nextPm:'updatedAt',openWo:'updatedAt',cost:'updatedAt'}[key]||key);
-  async function loadList(){
-    const result=await R().list(E);E.rows=result.data;E.pagination=result.pagination;
-    document.querySelector('.eqv2-main').innerHTML=`<div class="eqv2-card-head"><b>فهرست جامع تجهیزات</b><span class="muted">${faText(result.pagination.total)} تجهیز · انتخاب هر ردیف = پرونده دیجیتال</span></div><div class="eqv2-table-wrap"><table><thead><tr>${E.columns.map(key=>`<th onclick="eqv2Sort('${key}')">${COLUMNS[key]} ${sortKey(key)===E.sort?(E.direction==='asc'?'↑':'↓'):''}</th>`).join('')}<th class="eqv2-open-col">پرونده</th></tr></thead><tbody>${result.data.map(a=>`<tr data-equipment-detail="${escText(a.id)}" class="${E.selected===a.id?'sel':''}" tabindex="0" onclick="eqv2OpenDetail('${escText(a.id)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();eqv2OpenDetail('${escText(a.id)}')}" title="بازکردن پرونده دیجیتال تجهیز">${E.columns.map(key=>`<td>${cell(a,key)}</td>`).join('')}<td class="eqv2-open-col"><button type="button" class="eqv2-open-dossier" aria-label="بازکردن پرونده ${escText(a.name)}">پرونده دیجیتال ←</button></td></tr>`).join('')||`<tr><td colspan="${E.columns.length+1}" class="empty">تجهیزی یافت نشد</td></tr>`}</tbody></table></div>${pager(result.pagination)}`;
+  const registryFoldKey='bfg_registry_fold_v1';
+  let registryFold={};
+  try{registryFold=JSON.parse(sessionStorage.getItem(registryFoldKey)||'{}')||{};}catch(_){}
+  const factoryFoldKey=a=>JSON.stringify(['factory',a.factory_id||a.factory_name||'']);
+  const categoryFoldKey=a=>JSON.stringify(['category',a.factory_id||a.factory_name||'',a.category_id||a.category_name||'']);
+  function registryGroupHeader(a,previous,i){
+    const sameFactory=previous&&factoryFoldKey(previous)===factoryFoldKey(a);
+    const sameCategory=sameFactory&&categoryFoldKey(previous)===categoryFoldKey(a);
+    const span=E.columns.length+1;
+    const button=(kind,label)=>`<button type="button" data-fold-kind="${kind}" data-fold-index="${i}" aria-expanded="true" style="display:block;width:100%;text-align:right;background:transparent;color:inherit;border:0;padding:4px;cursor:pointer;font:inherit"><span data-fold-arrow>▾</span> ${escText(label)}</button>`;
+    const factory=!sameFactory?`<tr class="eqv2-factory-group"><td colspan="${span}" style="background:var(--primary,#24465e);color:white;font-weight:700;padding:8px">${button('factory','🏭 '+(a.factory_name||'کارخانه تعیین نشده'))}</td></tr>`:'';
+    const category=!sameCategory?`<tr class="eqv2-category-group"><td colspan="${span}" style="background:rgba(127,127,127,.13);font-weight:700;padding:6px 16px">${button('category',a.category_name||'دسته تعیین نشده')}</td></tr>`:'';
+    return factory+category;
   }
-  function pager(p){return`<div class="eqv2-pager"><button class="btn btn-sm btn-ghost" ${p.page<=1?'disabled':''} onclick="eqv2Page(${p.page-1})">قبلی</button><span>صفحه ${faText(p.page)} از ${faText(p.pages)} · ${faText(p.total)} رکورد</span><button class="btn btn-sm btn-ghost" ${p.page>=p.pages?'disabled':''} onclick="eqv2Page(${p.page+1})">بعدی</button></div>`;}
+  function registryApplyFold(main){
+    const collapsed=k=>registryFold[k]===true;
+    main.querySelectorAll('button[data-fold-kind]').forEach(b=>{
+      const a=E.rows[Number(b.dataset.foldIndex)];if(!a)return;
+      const factory=b.dataset.foldKind==='factory', k=factory?factoryFoldKey(a):categoryFoldKey(a), open=!collapsed(k);
+      b.setAttribute('aria-expanded',String(open));b.querySelector('[data-fold-arrow]').textContent=open?'▾':'▸';
+      b.closest('tr').style.display=!factory&&collapsed(factoryFoldKey(a))?'none':'';
+    });
+    main.querySelectorAll('tr[data-fold-row]').forEach(tr=>{
+      const a=E.rows[Number(tr.dataset.foldRow)];if(a)tr.style.display=collapsed(factoryFoldKey(a))||collapsed(categoryFoldKey(a))?'none':'';
+    });
+  }
+  function registryBindFold(main){
+    main.querySelectorAll('button[data-fold-kind],button[data-fold-all]').forEach(b=>b.addEventListener('click',()=>{
+      if(b.dataset.foldAll){
+        if(b.dataset.foldAll==='open')registryFold={};
+        else E.rows.forEach(a=>{registryFold[factoryFoldKey(a)]=true;registryFold[categoryFoldKey(a)]=true;});
+      }else{
+        const a=E.rows[Number(b.dataset.foldIndex)];if(!a)return;
+        const k=b.dataset.foldKind==='factory'?factoryFoldKey(a):categoryFoldKey(a);registryFold[k]=!registryFold[k];
+      }
+      try{sessionStorage.setItem(registryFoldKey,JSON.stringify(registryFold));}catch(_){}
+      registryApplyFold(main);
+    }));
+    registryApplyFold(main);
+  }
+  let registryLoadVersion=0;
+  async function registryReadAll(repo,query){
+    const first=await repo.list({...query,page:1,limit:50});
+    const rows=[...first.data], total=Number(first.pagination.total), pages=Number(first.pagination.pages);
+    if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(pages)||pages<0)throw new Error('INVALID_REGISTRY_PAGINATION');
+    for(let page=2;page<=pages;page++){
+      const next=await repo.list({...query,page,limit:50});
+      if(Number(next.pagination.total)!==total||Number(next.pagination.pages)!==pages||Number(next.pagination.page)!==page)throw new Error('REGISTRY_CHANGED_RELOAD');
+      rows.push(...next.data);
+    }
+    if(rows.length!==total||new Set(rows.map(a=>a.id)).size!==total)throw new Error('REGISTRY_CHANGED_RELOAD');
+    return {data:rows,pagination:{page:1,pages:total?1:0,total,limit:total}};
+  }
+  function registryFactoryRank(a){
+    const m=/^b([1-6])-site$/i.exec(a.factory_id||'');return m?Number(m[1]):90;
+  }
+  function registryEmptyFactories(rows){
+    if(E.q||E.categoryId||E.status||E.criticality)return [];
+    return E.options.factories.filter(f=>/^b[1-6]-site$/i.test(f.id)&&(!E.factoryId||E.factoryId===f.id)&&!rows.some(a=>a.factory_id===f.id))
+      .map(f=>({factory_id:f.id,factory_name:f.name})).sort((a,b)=>registryFactoryRank(a)-registryFactoryRank(b));
+  }
+  function registryEmptyHeader(a){
+    return `<tr class="eqv2-factory-group"><td colspan="${E.columns.length+1}" style="background:var(--primary,#24465e);color:white;font-weight:700;padding:8px">🏭 ${escText(a.factory_name)} <span style="font-weight:400">— بدون تجهیز ثبت‌شده در فهرست</span></td></tr>`;
+  }
+  function registryRenderRows(rows,render){
+    const missing=registryEmptyFactories(rows);let html='';
+    rows.forEach((a,i)=>{while(missing.length&&registryFactoryRank(missing[0])<registryFactoryRank(a))html+=registryEmptyHeader(missing.shift());html+=render(a,i);});
+    return html+missing.map(registryEmptyHeader).join('');
+  }
+  async function loadList(){
+    const version=++registryLoadVersion, main=document.querySelector('.eqv2-main');
+    const query={q:E.q,factoryId:E.factoryId,categoryId:E.categoryId,status:E.status,criticality:E.criticality,sort:E.sort,direction:E.direction};
+    let result;
+    try{result=await registryReadAll(R(),query);}catch(error){if(version!==registryLoadVersion||main!==document.querySelector('.eqv2-main')||E.detail)return;throw error;}
+    if(version!==registryLoadVersion||main!==document.querySelector('.eqv2-main')||E.detail||Object.keys(query).some(k=>E[k]!==query[k]))return;
+    E.page=1;E.rows=result.data;E.pagination=result.pagination;
+    document.querySelector('.eqv2-main').innerHTML=`<div class="eqv2-card-head"><b>فهرست جامع تجهیزات</b><span class="muted">${faText(result.pagination.total)} تجهیز · مرتب‌شده بر اساس کارخانه و دسته · انتخاب هر ردیف = پرونده دیجیتال</span><button type="button" class="btn btn-sm btn-ghost" data-fold-all="open">باز کردن همه</button><button type="button" class="btn btn-sm btn-ghost" data-fold-all="close">جمع کردن همه</button></div><div class="eqv2-table-wrap"><table><thead><tr>${E.columns.map(key=>`<th onclick="eqv2Sort('${key}')">${COLUMNS[key]} ${sortKey(key)===E.sort?(E.direction==='asc'?'↑':'↓'):''}</th>`).join('')}<th class="eqv2-open-col">پرونده</th></tr></thead><tbody>${registryRenderRows(result.data,(a,i)=>`${registryGroupHeader(a,result.data[i-1],i)}<tr data-fold-row="${i}" data-equipment-detail="${escText(a.id)}" class="${E.selected===a.id?'sel':''}" tabindex="0" onclick="eqv2OpenDetail('${escText(a.id)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();eqv2OpenDetail('${escText(a.id)}')}" title="بازکردن پرونده دیجیتال تجهیز">${E.columns.map(key=>`<td>${cell(a,key)}</td>`).join('')}<td class="eqv2-open-col"><button type="button" class="eqv2-open-dossier" aria-label="بازکردن پرونده ${escText(a.name)}">پرونده دیجیتال ←</button></td></tr>`)||`<tr><td colspan="${E.columns.length+1}" class="empty">تجهیزی یافت نشد</td></tr>`}</tbody></table></div>`;
+    registryBindFold(document.querySelector('.eqv2-main'));
+  }
   function icon(a){const kind=a?.ext?.nodeKind||a?.nodeKind||a?.type;return kind==='factory'||kind==='site'?'🏭':kind==='location'||kind==='unit'?'📍':'⚙️';}
 
 
@@ -132,6 +206,7 @@
         </div>
       </div>
       <div class="eqv2-detail-actions">
+        ${window.BFGSuppliers?.allowed()?`<button class="btn btn-sm btn-ghost" data-supplier-asset="${escText(a.id)}">تأمین‌کنندگان تجهیز</button>`:''}
         ${canDo('create')?`<button class="btn btn-sm btn-primary" onclick="eqv2Related('wo','${escText(a.id)}')">＋ دستورکار</button><button class="btn btn-sm btn-ghost" onclick="eqv2Related('request','${escText(a.id)}')">＋ درخواست</button><button class="btn btn-sm btn-ghost" onclick="eqv2Related('pm','${escText(a.id)}')">＋ PM</button>`:''}
         ${canDo('view')?`<button class="btn btn-sm btn-ghost" onclick="eqv2OpenIntake('${escText(a.id)}')">ورود هوشمند</button>`:''}
         ${canDo('view')?`<button class="btn btn-sm btn-ghost" onclick="eqv2QrModal('${escText(a.id)}')" title="QR پرونده دیجیتال تجهیز">▦ QR تجهیز</button><button class="btn btn-sm btn-ghost" onclick="eqv2OpenPassport('${escText(a.code||a.id)}')" title="شناسنامه چاپی در مسیر مستقل /passport">📄 شناسنامه</button><button class="btn btn-sm btn-ghost" onclick="eqv2PrintIdentity('${escText(a.id)}')" title="شناسنامه چاپی A4 از دادهٔ واقعی پرونده">🖨 چاپ شناسنامه</button>`:''}
@@ -156,6 +231,177 @@
   function woRow(w){return`<article class="clickable" onclick="typeof openWO==='function'&&openWO('${escText(w.id)}')"><div><b>${escText(w.no||'بدون شماره')}</b><span class="muted">${formatDate(w.created_at||w.createdAt)}</span></div><p>${escText(w.descr||w.desc||'بدون شرح')}</p><span class="badge b-gray">${escText(w.status||'—')}</span><span class="eqv2-go">مشاهده، ویرایش یا بایگانی ←</span></article>`;}
   function healthExplanation(a){const health=a.ext?.operationalHealth;if(!health)return'';if(health.score==null)return`<section class="eqv2-health-evidence"><div><b>شاخص سلامت تجهیز</b><span class="badge b-gray">N/A — داده ناکافی</span></div><p>${escText(health.reason||'داده کافی برای محاسبه وجود ندارد.')}</p></section>`;const badge=health.score>=80?'b-green':health.score>=60?'b-blue':health.score>=40?'b-orange':'b-red';return`<section class="eqv2-health-evidence"><div><b>شاخص سلامت قطعی</b><span class="badge ${badge}">${faText(health.score)} از ۱۰۰ · ${faText(health.coverage)} عامل معتبر</span></div><div class="eqv2-health-factors">${(health.evidence||[]).map(factor=>`<article><span>${escText(factor.label)}</span><b>${faText(Math.round(factor.value))}٪</b><small>${escText(factor.evidence)}</small></article>`).join('')}</div><p>این امتیاز توسط موتور قواعد از داده‌های ثبت‌شده محاسبه شده است؛ تشخیص AI مولد محسوب نمی‌شود.</p></section>`;}
   const notRecorded='<span class="eqv2-na">ثبت نشده</span>';
+  const dossierPanel=(kind,id)=>`<bfg-dossier-panel data-kind="${kind}" data-equipment="${escText(id)}"></bfg-dossier-panel>`;
+  function maintenancePlanActions(plan){
+    const pm=window.BFGMaintenance?.pmUi;
+    if(!plan.id||!pm)return '';
+    const button=(action,label)=>`<button type="button" class="btn btn-sm btn-ghost" data-plan-id="${escText(plan.id)}"
+      onclick="eqv2MaintenancePlan(this,'${action}')">${label}</button>`;
+    return `<div class="eqv2-section-actions">${plan.status!=='cancelled'&&pm.allowed('edit')?button('edit','ویرایش'):''}
+      ${pm.allowed('archive')?button('archive','حذف'):''}</div>`;
+  }
+
+  function historyOrderLink(id,label='بازکردن دستورکار'){
+    return id?`<button type="button" class="btn btn-sm btn-ghost" data-work-order="${escText(id)}"
+      onclick="typeof openWO==='function'&&openWO(this.dataset.workOrder)">${escText(label)}</button>`:'';
+  }
+  function historyOrders(completed,equipmentId){
+    const groups={pm:[],em:[],other:[]};
+    for(const work of completed){
+      const type=String(work.type||'').trim().toUpperCase();
+      const group=work.pm_id||type==='PM'||type==='نگهداری پیشگیرانه'?'pm':type==='EM'||type==='اضطراری'||type==='تعمیرات اضطراری'?'em':'other';
+      groups[group].push(work);
+    }
+    const headings={pm:'سوابق نگهداری پیشگیرانه (PM)',em:'سوابق تعمیرات اضطراری (EM)',other:'سایر دستورکارهای تکمیل‌شده'};
+    return Object.keys(groups).map(group=>`<section class="eqv2-subsection"><h3>${headings[group]}</h3>
+      ${group==='pm'?`<bfg-access-history-v2 data-group="pm" data-equipment="${escText(equipmentId)}"></bfg-access-history-v2>`:''}${rowsList(groups[group],work=>`<article><div><b>${escText(work.no)}</b><span>${work.times?.end&&work.source_metadata?.clockTimeKnown!==false?formatDateTime(work.times.end):work.times?.end?formatDate(work.times.end):notRecorded}</span></div>
+        <p>${escText(work.descr||work.desc)}</p><p>${escText(work.technician_name||'تکنسین ثبت نشده')}</p>${historyOrderLink(work.id)}</article>`,'دستورکار تکمیل‌شده‌ای در این گروه ثبت نشده است.')}</section>`).join('');
+  }
+
+  function monthlyCheckups(executions,orders){
+    const calendar=new Intl.DateTimeFormat('en-u-ca-persian-nu-latn',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit'});
+    const monthLabel=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'long'});
+    const monthOf=date=>calendar.formatToParts(date).filter(part=>['year','month'].includes(part.type))
+      .sort((a,b)=>a.type==='year'?-1:1).map(part=>part.value).join('/');
+    const rows=executions.filter(run=>run.status==='completed'&&run.completed_at).map(run=>({at:run.completed_at,title:run.template_title,
+      order:run.work_order_id,technician:run.technician_name,status:run.overall_status,answers:run.answers||[],
+      demo:run.provenance_status==='demo'}));
+    const linked=new Set(rows.map(run=>run.order).filter(Boolean));
+    for(const order of orders){
+      const report=order.report;
+      if(!linked.has(order.id)&&order.times?.end&&Array.isArray(report?.pmChecklistResults)&&report.pmChecklistResults.length){
+        rows.push({at:order.times.end,title:order.descr,order:order.id,technician:order.technician_name,demo:report.demo===true,
+          status:report.pmChecklistResults.some(answer=>answer.status==='defect' || answer.status==='defective')?'failed':null,
+          answers:report.pmChecklistResults.map((answer,index)=>({...answer,item_key:report.pmChecklist?.[index]?.title||String(index+1)}))});
+      }
+    }
+    const dates=rows.map(row=>({...row,date:new Date(row.at)})).filter(row=>Number.isFinite(+row.date)).sort((a,b)=>b.date-a.date);
+    const options=new Map(dates.map(({date})=>[monthOf(date),monthLabel.format(date)]));
+    const thisMonth=monthOf(new Date());
+    const selected=options.has(thisMonth)?thisMonth:options.keys().next().value;
+    const results={ok:'سالم',nok:'ایراد',na:'نامربوط',healthy:'سالم',attention:'نیازمند بررسی',not_applicable:'نامربوط',defect:'ایراد',defective:'ایراد',passed:'قبول',failed:'دارای ایراد',acceptable:'قابل قبول',incomplete:'ناقص'};
+    return `<section class="eqv2-subsection" data-monthly-checkups><h3>بازدیدهای انجام‌شده در یک نگاه ماهانه</h3>${dates.length?`
+      <label>ماه شمسی <select onchange="eqv2CheckupMonth(this)">${[...options].map(([key,label])=>`<option value="${escText(key)}" ${key===selected?'selected':''}>${escText(label)}</option>`).join('')}</select></label>
+      <div class="eqv2-table-wrap"><table class="tbl eqv2-checkup-table"><thead><tr><th>تاریخ انجام</th><th>چکاپ</th><th>تکنسین</th><th>نتیجه و پاسخ‌ها</th><th>دستورکار</th></tr></thead><tbody>
+      ${dates.map(run=>`<tr data-checkup-month="${escText(monthOf(run.date))}" ${monthOf(run.date)===selected?'':'hidden'}><td>${formatDateTime(run.at)}</td>
+        <td>${escText(run.title||'اجرای چک‌لیست')}${run.demo?' · آزمایشی':''}</td><td>${escText(run.technician||'ثبت نشده')}</td>
+        <td>${run.status?escText(results[run.status]||run.status):''}${run.answers.length?`<details><summary>${faText(run.answers.length)} پاسخ</summary><ul>${run.answers.map(answer=>`<li>${escText(answer.item_key)} · ${escText(results[answer.result||answer.status]||answer.result||answer.status||'ثبت نشده')}${answer.value_numeric!=null||answer.value_text||answer.value!=null?` · ${escText(answer.value_numeric??answer.value_text??answer.value)} ${escText(answer.unit||'')}`:''}${answer.note||answer.notes?` · ${escText(answer.note||answer.notes)}`:''}</li>`).join('')}</ul></details>`:''}</td>
+        <td>${historyOrderLink(run.order)}</td></tr>`).join('')}</tbody></table></div>`:empty('بازدید تکمیل‌شده‌ای ثبت نشده است.')}</section>`;
+  }
+  window.eqv2CheckupMonth=select=>{
+    select.closest('[data-monthly-checkups]').querySelectorAll('[data-checkup-month]').forEach(row=>{row.hidden=row.dataset.checkupMonth!==select.value;});
+  };
+
+  window.eqv2ExportDossierCosts=async button=>{
+    button.disabled=true;
+    try{
+      const {data}=await R().get(E.detailKey);
+      const cell=value=>{
+        let text=String(value??'');
+        if(typeof value==='string'&&/^[\s]*[=+@-]/.test(text))text="'"+text;
+        return '"'+text.replace(/"/g,'""')+'"';
+      };
+      const rows=[['دستورکار','نوع دستورکار','تاریخ','نوع هزینه','مبلغ (ریال)','داده آزمایشی'],
+        ...(data.cost_entries||[]).map(cost=>[cost.wo_no,cost.work_type,cost.at,cost.kind,cost.amount,cost.demo?'بله':'خیر'])];
+      const url=URL.createObjectURL(new Blob(['\uFEFF',rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+      const link=document.createElement('a');link.href=url;link.download='equipment-costs.csv';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){showError(error);}
+    finally{button.disabled=false;}
+  };
+
+  function failureAdvice(failures){
+    const groups=new Map();
+    for(const failure of failures){
+      if(failure.status==='cancelled')continue;
+      const mode=String(failure.failure_mode||failure.failure_code||'').trim();
+      const key=mode.toLocaleLowerCase('fa');
+      if(!groups.has(key))groups.set(key,{mode,rows:[]});
+      groups.get(key).rows.push(failure);
+    }
+    const entries=[...groups.values()].sort((a,b)=>b.rows.length-a.rows.length);
+    return entries.length?entries.map(({mode,rows})=>{
+      const causes=[...new Set(rows.filter(row=>row.provenance_status==='verified').map(row=>row.cause).filter(Boolean))];
+      const recommendation=!mode?'حالت خرابی را برای هر رخداد ثبت و شواهد را بازبینی کنید.':rows.length>1?
+        'برای این الگوی تکراری، کنترل متناظر را در چک‌لیست PM پیدا کنید. نتیجهٔ کنترل بعدی را ثبت و پس از چند نوبت، روند تکرار را مقایسه کنید.':
+        'نتیجهٔ بازدید بعدی را ثبت کنید و بررسی کنید آیا همین نشانه دوباره رخ می‌دهد.';
+      return `<article><div><b>${escText(mode||'حالت خرابی ثبت نشده')}</b><span>${faText(rows.length)} رخداد</span></div>
+        <p>${recommendation}</p>${causes.length?`<p>علت‌های ثبت و تأییدشده · ${causes.map(escText).join('، ')}</p>`:''}
+        <p>شواهد · ${rows.map(row=>escText(row.failure_no)).join('، ')}</p>
+        ${rows.some(row=>row.provenance_status==='pending_verification')?'<p>دارای رخدادهای نمونه یا در انتظار تأیید</p>':''}</article>`;
+    }).join(''):'';
+  }
+  // R4107-UI1: historical inspection evidence is independent from native failure events.
+  function historicalEvidence(rows,assetId){
+    const direct=[],group=[],seen=new Set();
+    for(const row of rows){
+      if(!row||!row.id||seen.has(row.id)||!row.effective||!Array.isArray(row.mapping?.links))continue;
+      const links=row.mapping.links.filter(x=>x.id===assetId);if(!links.length)continue;
+      seen.add(row.id);
+      (row.mapping.kind==='direct'&&links.some(x=>x.relation==='direct')?direct:group).push(row);
+    }
+    const sort=(a,b)=>String(b.effective.date_jalali||'').localeCompare(String(a.effective.date_jalali||''));
+    direct.sort(sort);group.sort(sort);
+    const nok=direct.filter(x=>x.effective.result==='NOK'),ok=direct.filter(x=>x.effective.result==='OK');
+    const patterns=new Map();for(const r of nok){const k=String(r.effective.activity||'نامشخص').trim().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/\s+/g,' ');if(!patterns.has(k))patterns.set(k,[]);patterns.get(k).push(r);}
+    return {direct,group,nok,ok,patterns:[...patterns.entries()].sort((a,b)=>b[1].length-a[1].length)};
+  }
+  class R4107HistoryEvidence extends HTMLElement{
+    async connectedCallback(){
+      if(this.dataset.loaded)return;this.dataset.loaded='1';
+      const assetId=this.dataset.equipment;const lib=window.BFGMaintenanceReports;
+      const el=(tag,text)=>{const x=document.createElement(tag);if(text!=null)x.textContent=String(text);return x;};
+      const btn=(text,action)=>{const b=el('button',text);b.type='button';b.className='btn btn-sm btn-ghost';b.onclick=action;return b;};
+      const fmt=n=>new Intl.NumberFormat('fa-IR').format(n);
+      const heading=el('h3','سلن | شواهد تاریخی و پیشنهاد بازنگری نت');
+      const state=el('p','در حال دریافت سوابق تاریخی از سرور…');
+      this.replaceChildren(heading,state);
+      if(!lib?.active?.()){state.textContent='مشاهده این گزارش نیازمند حساب مدیر و اتصال به سرور مرکزی است.';return;}
+      const uid=window.BFGBackend?.user?.id;
+      const valid=()=>this.isConnected&&lib.active()&&window.BFGBackend?.user?.id===uid&&window.EQV2?.detailId===assetId;
+      try{
+        const {data}=await window.bfgApi('/api/maintenance/history-r4104',{cache:'no-store'});
+        if(!valid())return;
+        if(data?.format!=='BFG-R4104-HISTORY-1'||!Array.isArray(data.rows))throw Error('INVALID_HISTORY_RESPONSE');
+        const m=historicalEvidence(data.rows,assetId);
+        state.textContent='سوابق مستقیم: '+fmt(m.direct.length)+' | OK: '+fmt(m.ok.length)+' | NOK: '+fmt(m.nok.length)+' | سوابق گروهی مرتبط: '+fmt(m.group.length);
+        this.append(el('p','منبع: سوابق واردشده از اکسل نت و اصلاحات ثبت‌شده. NOK نتیجه بازرسی است، نه الزاماً رخداد خرابی یا نقص باز. سوابق گروهی در تحلیل مستقیم شمرده نمی‌شوند.'));
+        this.append(btn('مشاهده، رهگیری و اصلاح سوابق همین تجهیز',()=>{if(valid())lib.openHistory(assetId);}));
+        this.append(btn('برنامه نگهداری همین تجهیز',()=>{if(valid())window.eqv2DetailTab('maintenance');}));
+        this.append(btn('سوابق دستورکار و خرابی همین تجهیز',()=>{if(valid())window.eqv2DetailTab('history');}));
+        if(window.BFGFailureReview?.open)this.append(btn('مرکز بازنگری خرابی (فیلتر کارخانه/تجهیز)',()=>{if(valid())window.BFGFailureReview.open('بازنگری خرابی کل سازمان');}));
+        const list=el('div');list.className='eqv2-record-list';
+        if(!m.patterns.length)list.append(el('p','سابقه مستقیم با نتیجه NOK برای بازنگری یافت نشد. نبود داده، اثبات سلامت نیست.'));
+        for(const [activity,rows] of m.patterns){
+          const a=el('article'),top=el('div');top.append(el('b',activity),el('span',fmt(rows.length)+' سابقه NOK'));a.append(top);
+          a.append(el('p',rows.length>1?'پیشنهاد بازنگری: کنترل متناظر این فعالیت در PM و سوابق اقدام اصلاحی بررسی شود؛ نتیجه بازرسی بعدی ثبت شود.':'پیشنهاد بازنگری: صحت رفع مورد و نتیجه بازرسی بعدی بررسی و مستند شود.'));
+          for(const row of rows){const e=row.effective;a.append(el('p',`${e.date_jalali||'تاریخ نامشخص'} | ${row.id} | ${e.notes||'شرح ثبت نشده'} | قطعه: ${e.parts||'ثبت نشده'}`));}list.append(a);
+        }
+        this.append(list,el('p','زمان دریافت داده: '+(data.asOf?new Date(data.asOf).toLocaleString('fa-IR'):'نامشخص')+'؛ این تحلیل قاعده‌محور است و مدل AI یا ثبت خودکار خرابی نیست.'));
+      }catch(e){if(valid())state.textContent='دریافت شواهد تاریخی انجام نشد؛ نبود دسترسی یا خطای ارتباط به معنی صفر سابقه نیست.';}
+    }
+  }
+  if(!customElements.get('bfg-r4107-history-evidence'))customElements.define('bfg-r4107-history-evidence',R4107HistoryEvidence);
+
+  function monitoringAdvice(asset,failures){
+    return `<section class="eqv2-subsection"><h3>تحلیل رخدادهای خرابی ثبت‌شده (مستقل از سوابق تاریخی)</h3>
+      <button type="button" class="btn btn-sm btn-ghost" onclick="this.nextElementSibling.hidden=false;this.disabled=true">نمایش پیشنهاد مبتنی بر سوابق</button>
+      <div class="eqv2-record-list" hidden><p>منبع پیشنهاد · تحلیل قاعده‌محور سوابق ثبت‌شده</p>
+        ${failureAdvice(failures)||'<p>رخداد خرابی قابل تحلیل در جدول تخصصی موجود نیست؛ سوابق تاریخی در بخش بالاتر نمایش داده می‌شوند.</p>'}</div>
+      <button type="button" class="btn btn-sm btn-ghost" data-equipment="${escText(asset.id)}" onclick="eqv2FailureModel(this)">تحلیل با مدل سلن</button>
+      <div data-failure-model role="status"></div></section>`;
+  }
+  window.eqv2FailureModel=async button=>{
+    const output=button.parentElement.querySelector('[data-failure-model]');
+    button.disabled=true;output.textContent='در حال تحلیل سوابق…';
+    try{
+      const {data}=await window.bfgApi('/api/ai/analyze',{method:'POST',body:JSON.stringify({equipmentId:button.dataset.equipment,
+        purpose:'failure_diagnosis',question:'سوابق خرابی ثبت‌شده را تحلیل کن. پیشنهادهای بهبود مشخص با شماره شواهد، اولویت و شیوه سنجش نتیجه بده. داده‌های نمونه و موارد تأییدنشده را مشخص کن. نتیجه‌گیری فاقد شاهد ارائه نکن.'})});
+      output.innerHTML=`<p>${escText(data.summary)}</p><ul>${(data.recommendations||[]).map(item=>`<li>${escText(item.recommendation)} · ${escText(item.reason)}</li>`).join('')}</ul>`;
+    }catch(error){output.textContent=error.status===403?'مجوز یا سیاست دسترسی مدل اجازهٔ تحلیل نمی‌دهد.':'تحلیل مدل AI انجام نشد. شواهد تاریخی و پیشنهاد قاعده‌محور در همین صفحه مستقل از مدل در دسترس‌اند، در صورت موفقیت دریافت داده.';}
+    finally{button.disabled=false;}
+  };
+
   function detailBody(a){
     const ext=a.ext||{},workOrders=a.work_orders||[],completed=a.maintenance_history||[],plans=a.pm_plans||[];
     const executions=a.checklist_executions||[],failures=a.failures||[];
@@ -174,27 +420,39 @@
         ['امتیاز بحرانی',ext.criticalityScore==null?notRecorded:faText(ext.criticalityScore)+' از ۱۰۰'],
         ['ملاحظات عمومی',escText(a.general_notes)]
       ];
-      return`<section class="eqv2-section-heading"><div><span>پرونده دیجیتال تجهیز</span><h2>مشخصه فنی</h2><p>مقادیر از رجیستری PostgreSQL و فیلدهای موجود ext خوانده می‌شوند؛ مقدار ثبت‌نشده حدس زده نمی‌شود.</p></div>${canDo('edit')?`<button class="btn btn-sm btn-primary" onclick="eqv2OpenWizard('${escText(a.id)}','initial','technical')">ویرایش مشخصه فنی</button>`:''}</section>${cards(rows)}`;
+      const sourceFields=ext.sourceProfile&&typeof ext.sourceProfile==='object'?Object.entries(ext.sourceProfile):[];
+      const sourceProfile=sourceFields.length?`<details class="eqv2-subsection"><summary>تمام فیلدهای سند منبع · ${escText(ext.datasetSource||'')}</summary>
+        ${cards(sourceFields.map(([label,value])=>[label,escText(value)]))}</details>`:'';
+      return`<section class="eqv2-section-heading"><div><span>پرونده دیجیتال تجهیز</span><h2>مشخصه فنی</h2><p>${ext.demo?escText(ext.dataStatus):'مشخصات ثبت‌شدهٔ تجهیز'}</p></div>${canDo('edit')?`<button class="btn btn-sm btn-primary" onclick="eqv2OpenWizard('${escText(a.id)}','initial','technical')">ویرایش مشخصه فنی</button>`:''}</section>${cards(rows)}${sourceProfile}`;
     }
     if(E.tab==='structure'){return structureSection(a);}
     if(E.tab==='spares'){return sparesSection(a);}
     if(E.tab==='maintenance'){
-      const plansHtml=plans.length?`<div class="eqv2-record-list">${plans.map(plan=>`<article><div><b>${escText((plan.code?plan.code+' — ':'')+(plan.title||'برنامه PM'))}</b><span>${plan.interval_days?faText(plan.interval_days)+' روز':notRecorded}</span></div><p>مسئول: ${escText(plan.owner_role)} · آخرین اجرا: ${plan.last_run?formatDate(plan.last_run):notRecorded} · وضعیت: ${escText(plan.status)}</p>${Array.isArray(plan.checklist)&&plan.checklist.length?`<ul class="eqv2-checklist">${plan.checklist.map(item=>`<li>${escText(typeof item==='string'?item:(item.title||item.text||item.label||''))}</li>`).join('')}</ul>`:''}</article>`).join('')}</div>`:empty('برنامه PM ثبت نشده است.');
+      const plansHtml=plans.length?`<div class="eqv2-record-list">${plans.map(plan=>`<article><div><b>${escText((plan.code?plan.code+' — ':'')+(plan.title||'برنامه PM'))}</b><span>${plan.interval_days?faText(plan.interval_days)+' روز':notRecorded}</span></div><p>مسئول: ${escText(plan.owner_name||plan.owner_role)} · آخرین اجرا: ${plan.last_run?formatDate(plan.last_run):notRecorded} · موعد بعدی: ${plan.next_due_at?formatDate(plan.next_due_at):notRecorded} · وضعیت: ${escText(({active:'فعال',draft:'پیش‌نویس',cancelled:'لغوشده'})[plan.status]||plan.status)}</p>${Array.isArray(plan.checklist)&&plan.checklist.length?`<ul class="eqv2-checklist">${plan.checklist.map(item=>`<li>${escText(typeof item==='string'?item:(item.title||item.text||item.label||''))}</li>`).join('')}</ul>`:''}${maintenancePlanActions(plan)}</article>`).join('')}</div>`:empty('برنامه PM ثبت نشده است.');
+      const rounds=Array.isArray(ext.inspectionRounds)?ext.inspectionRounds:[];
+      const inspectionRounds=rounds.length?`<section class="eqv2-subsection"><h3>الگوهای راند بازرسی</h3><div class="eqv2-record-list">
+        ${rounds.map(round=>`<article><div><b>${escText(round.title)}</b><span>${escText(round.status)}</span></div>
+          <ul class="eqv2-checklist">${(Array.isArray(round.items)?round.items:[]).map(item=>`<li>${escText(item)}</li>`).join('')}</ul></article>`).join('')}
+        </div></section>`:'';
       const daily=Array.isArray(ext.dailyInspection)?ext.dailyInspection:[];
       const checklist=daily.length?`<section class="eqv2-subsection"><h3>بازرسی‌های ثبت‌شده در پرونده قدیمی</h3><ul class="eqv2-checklist">${daily.map(item=>`<li>${escText(typeof item==='string'?item:(item.title||item.text||item.label||''))}</li>`).join('')}</ul></section>`:'';
-      return`<section class="eqv2-section-heading"><div><span>برنامه‌های واقعی maintenance-service</span><h2>برنامه نگهداری</h2><p>PM و چک‌لیستِ تعریف‌شده نگه داشته می‌شوند؛ اجراهای واقعی در بخش سوابق می‌آیند.</p></div><div class="eqv2-section-actions">${canDo('edit')?`<button class="btn btn-sm btn-ghost" onclick="eqv2OpenWizard('${escText(a.id)}','maintenance','maintenance')">بازبینی در ویزارد تجهیز</button>`:''}${canDo('create')?`<button class="btn btn-sm btn-primary" onclick="eqv2Related('pm','${escText(a.id)}')">＋ برنامه PM</button>`:''}</div></section>${plansHtml}${checklist}`;
+      return`<section class="eqv2-section-heading"><div><span>برنامه‌های واقعی maintenance-service</span><h2>برنامه نگهداری</h2><p>PM و چک‌لیستِ تعریف‌شده نگه داشته می‌شوند؛ اجراهای واقعی در بخش سوابق می‌آیند.</p></div><div class="eqv2-section-actions">${canDo('edit')?`<button class="btn btn-sm btn-ghost" onclick="eqv2OpenWizard('${escText(a.id)}','maintenance','maintenance')">بازبینی در ویزارد تجهیز</button>`:''}${canDo('create')?`<button class="btn btn-sm btn-primary" onclick="eqv2Related('pm','${escText(a.id)}')">＋ برنامه PM</button>`:''}</div></section>${canDo('create')?wholePanel('pm-program',a):''}${plansHtml}${inspectionRounds}${checklist}`;
     }
     if(E.tab==='history'){
-      const woHtml=completed.length?`<section class="eqv2-subsection"><h3>دستورکارهای تکمیل‌شده</h3><div class="eqv2-record-list">${completed.map(woRow).join('')}</div></section>`:'';
+      const woHtml=historyOrders(completed,a.id);
       const failureHtml=failures.length?`<section class="eqv2-subsection"><h3>سوابق خرابی ثبت‌شده</h3><div class="eqv2-record-list">${failures.map(failure=>`<article><div><b>${escText(failure.failure_no||failure.id)}</b><span>${formatDate(failure.occurred_at)}</span></div><p>${escText(failure.description||failure.condition||'شرح ثبت نشده')} · ${escText(failure.status||'')}</p>${failure.cause?`<p>علت ثبت‌شده: ${escText(failure.cause)}</p>`:''}</article>`).join('')}</div></section>`:'';
-      const executionHtml=executions.length?`<section class="eqv2-subsection"><h3>اجراهای چک‌لیست</h3><div class="eqv2-record-list">${executions.map(run=>`<article><div><b>${escText(run.template_title||'اجرای چک‌لیست')}</b><span>${formatDateTime(run.completed_at||run.started_at)}</span></div><p>وضعیت: ${escText(run.overall_status||run.status||'ثبت نشده')} · منشأ داده: ${escText(run.provenance_status||'ثبت نشده')}</p>${Array.isArray(run.answers)&&run.answers.length?`<details><summary>پاسخ‌ها (${faText(run.answers.length)})</summary><ul class="eqv2-checklist">${run.answers.map(answer=>`<li>${escText(answer.item_key)}: ${escText(answer.result||answer.value_text||answer.value_numeric||'ثبت نشده')}${answer.note?` — ${escText(answer.note)}`:''}</li>`).join('')}</ul></details>`:''}</article>`).join('')}</div></section>`:'';
+      const executionHtml=monthlyCheckups(executions,completed);
+      const inspectionHistory=Array.isArray(ext.inspectionHistory)?ext.inspectionHistory:[];
+      const inspectionHtml=inspectionHistory.length?`<details class="eqv2-subsection"><summary>دسته‌های ماهانهٔ راند بازرسی</summary>
+        <div class="eqv2-record-list">${inspectionHistory.map(item=>`<article><div><b>${escText(item.month)}</b><span>${escText(item.status)}</span></div>
+          <p>راند روزانه: ${escText(item.daily)} · راند هفتگی: ${escText(item.weekly)}</p></article>`).join('')}</div></details>`:'';
       const historyRows=(a.movements||[]).map(item=>`<article><div><b>${formatDateTime(item.t||item.at)}</b><span>${escText(item.label||'تغییر ثبت‌شده')}</span></div><p>${escText(item.x||item.note||item.summary||'')}</p></article>`);
       const movementHtml=historyRows.length?`<section class="eqv2-subsection"><h3>تاریخچه و جابه‌جایی ثبت‌شده</h3><div class="eqv2-record-list">${historyRows.join('')}</div></section>`:'';
-      return`${woHtml}${failureHtml}${executionHtml}${movementHtml}`||empty('سابقه تعمیر، خرابی، اجرای چک‌لیست یا تغییر ثبت نشده است.');
+      return`${woHtml}${failureHtml}${executionHtml}${inspectionHtml}${movementHtml}<bfg-access-history-v2 data-group="review" data-equipment="${escText(a.id)}"></bfg-access-history-v2>`||empty('سابقه تعمیر، خرابی، اجرای چک‌لیست یا تغییر ثبت نشده است.');
     }
     if(E.tab==='calibration'){
       const instruments=a.calibration_instruments||[];
-      return`<section class="eqv2-section-heading"><div><span>ابزارهای مرتبط واقعی</span><h2>کالیبراسیون</h2><p>گردش و سوابقِ ثبت‌شدهٔ ابزارها نمایش داده می‌شود؛ تاریخچهٔ کالیبراسیون پیشرفته در فاز بعدی است.</p></div></section>${rowsList(instruments,item=>`<article><div><b>${escText(item.code||'')} — ${escText(item.name)}</b><span>${escText(item.type||'')}</span></div><p>دوره: ${item.period_days==null?notRecorded:faText(item.period_days)+' روز'} · آخرین کالیبراسیون: ${item.last_cal?formatDate(item.last_cal):notRecorded} · کلاس: ${escText(item.cls)}</p></article>`,'ابزار کالیبراسیون مرتبط ثبت نشده است.')}`;
+      return`<section class="eqv2-section-heading"><div><span>ابزارهای مرتبط واقعی</span><h2>کالیبراسیون</h2><p>ثبت گواهی، اعتبار و موعد بعدی برای این تجهیز.</p></div></section>${dossierPanel('calibration',a.id)}${rowsList(instruments,item=>`<article><div><b>${escText(item.code||'')} — ${escText(item.name)}</b><span>${escText(item.type||'')}</span></div><p>دوره: ${item.period_days==null?notRecorded:faText(item.period_days)+' روز'} · آخرین کالیبراسیون: ${item.last_cal?formatDate(item.last_cal):notRecorded} · کلاس: ${escText(item.cls)}</p></article>`,'ابزار کالیبراسیون مرتبط ثبت نشده است.')}`;
     }
     if(E.tab==='instructions'){
       const instructions=Array.isArray(a.instructions)?a.instructions:[];
@@ -202,7 +460,7 @@
     }
     if(E.tab==='documents'){
       const docs=Array.isArray(a.documents)?a.documents:[];
-      return`<section class="eqv2-section-heading"><div><span>اسناد متصل به همین تجهیز</span><h2>اسناد و فایل‌ها</h2><p>فایل خام سلن ذخیره نمی‌شود؛ فقط پیوندهای واقعیِ ثبت‌شده نمایش داده می‌شوند.</p></div></section>${rowsList(docs,document=>`<article><div><b>${escText(document.title||document.name||'سند')}</b><span>${escText(document.code||document.fmt||document.format||'')}</span></div><p>${escText(document.status||document.version||'')}</p></article>`,'سند متصل از Backend ثبت نشده است.')}`;
+      return`<section class="eqv2-section-heading"><div><span>اسناد متصل به همین تجهیز</span><h2>اسناد و فایل‌ها</h2><p>سند را به خود تجهیز یا جزء مرتبط وصل کنید و سوابق نسخه‌ها را در همین تب ببینید.</p></div></section>${dossierPanel('documents',a.id)}${rowsList(docs,document=>`<article><div><b>${escText(document.title||document.name||'سند')}</b><span>${escText(document.code||document.fmt||document.format||'')}</span></div><p>${escText(document.status||document.version||'')}</p></article>`,'سند متصل از Backend ثبت نشده است.')}`;
     }
     if(E.tab==='transactions'){
       const requests=a.requests||[],parts=a.consumed_parts||[],costs=a.cost_entries||[],openOrders=workOrders.filter(item=>!['closed','cancel','done','completed'].includes(item.status));
@@ -210,8 +468,9 @@
       if(requests.length)sections.push(`<section class="eqv2-subsection"><h3>درخواست‌های مرتبط</h3><div class="eqv2-record-list">${requests.map(request=>`<article class="clickable" onclick="typeof openReq==='function'&&openReq('${escText(request.id)}')"><div><b>${escText(request.no||'درخواست')}</b><span>${formatDate(request.created_at)}</span></div><p>${escText(request.descr||'شرح ثبت نشده')}</p><span class="badge b-gray">${escText(request.status||'')}</span></article>`).join('')}</div></section>`);
       if(openOrders.length)sections.push(`<section class="eqv2-subsection"><h3>دستورکارهای باز (${faText(openOrders.length)})</h3><div class="eqv2-record-list">${openOrders.map(woRow).join('')}</div></section>`);
       if(parts.length)sections.push(`<section class="eqv2-subsection"><h3>قطعات مصرف‌شده</h3><div class="eqv2-record-list">${parts.map(part=>`<article><div><b>${escText(part.item_code)} — ${escText(part.item_name)}</b><span>${faText(part.qty)} ${escText(part.unit)}</span></div><p>دستورکار ${escText(part.wo_no||'—')} · ${formatDate(part.at)}</p></article>`).join('')}</div></section>`);
-      if(costs.length)sections.push(`<section class="eqv2-subsection"><h3>هزینه‌های ثبت‌شده</h3><div class="eqv2-total">مجموع هزینهٔ قابل محاسبه از رکوردهای واقعی: <b>${money(costs.reduce((sum,row)=>sum+Number(row.amount||0),0))}</b></div><div class="eqv2-record-list">${costs.map(cost=>`<article><div><b>${escText(cost.wo_no||'دستورکار')}</b><span>${money(cost.amount)}</span></div><p>${formatDate(cost.at)}</p></article>`).join('')}</div></section>`);
-      return sections.join('')||empty('تراکنش درخواست، دستورکار، قطعه یا هزینهٔ قابل انتساب ثبت نشده است.');
+      if(costs.length)sections.push(`<section class="eqv2-subsection"><h3>هزینه‌های ثبت‌شده</h3><button type="button" class="btn btn-sm btn-ghost" onclick="eqv2ExportDossierCosts(this)">خروجی CSV هزینه‌ها</button><div class="eqv2-total">مجموع هزینهٔ قابل محاسبه از رکوردهای واقعی: <b>${money(costs.reduce((sum,row)=>sum+Number(row.amount||0),0))}</b></div><div class="eqv2-record-list">${costs.map(cost=>`<article><div><b>${escText(cost.wo_no||'دستورکار')}</b><span>${money(cost.amount)}</span></div><p>${formatDate(cost.at)} · ${escText(({labor:'دستمزد',part:'قطعه',external_service:'خدمات بیرونی'})[cost.kind]||cost.kind)}${cost.demo?' · هزینهٔ آزمایشی':''}</p>${historyOrderLink(cost.wo_id)}</article>`).join('')}</div></section>`);
+      return `<bfg-dossier-panel data-kind="lifecycle" data-equipment="${escText(a.id)}" data-install="${escText(a.install_date||a.install||'')}"></bfg-dossier-panel>`+
+        (sections.join('')||empty('تراکنش درخواست، دستورکار، قطعه یا هزینهٔ قابل انتساب ثبت نشده است.'));
     }
     if(E.tab==='monitoring'){
       const health=a.health_score==null?notRecorded:`${faText(a.health_score)} از ۱۰۰`;
@@ -222,7 +481,7 @@
         ['دستورکار باز',a.open_wo==null?notRecorded:faText(a.open_wo)],
         ['آخرین اجرای PM',a.last_run?formatDate(a.last_run):notRecorded],
         ['MTBF / MTTR / دسترس‌پذیری',reliabilityEnough?'محاسبهٔ مرحله‌ای در دسترس نیست':'N/A — شواهد زمانی کافی نیست']
-      ])}`;
+      ])}${dossierPanel('measurement',a.id)}<bfg-r4107-history-evidence class="eqv2-subsection" data-equipment="${escText(a.id)}"></bfg-r4107-history-evidence>${monitoringAdvice(a,failures)}`;
     }
     if(E.tab==='risk'){
       const risks=Array.isArray(ext.risks)?ext.risks:[];
@@ -234,7 +493,7 @@
       if(opportunities.length)sections.push(`<section class="eqv2-subsection"><h3>فرصت‌های ثبت‌شده</h3><div class="eqv2-record-list">${opportunities.map(item=>`<article><div><b>${escText(item.title||item.opportunity||item)}</b><span>${escText(item.status||'')}</span></div><p>${escText(item.description||item.action||'')}</p></article>`).join('')}</div></section>`);
       if(causeItems.length)sections.push(`<section class="eqv2-subsection"><h3>علل و اثرهای ثبت‌شده در سوابق خرابی</h3><div class="eqv2-record-list">${causeItems.map(item=>`<article><div><b>${escText(item.failure_no||'خرابی')}</b><span>امتیاز ثبت‌شده: ${item.risk_score==null?notRecorded:faText(item.risk_score)}</span></div><p>علت: ${escText(item.cause)} · اثر: ${escText(item.effect)}</p></article>`).join('')}</div></section>`);
       if(rcaRows.length)sections.push(`<section class="eqv2-subsection"><h3>تحلیل علت ریشه‌ای ثبت‌شده در دستورکار</h3><div class="eqv2-record-list">${rcaRows.map(item=>`<article class="clickable" onclick="typeof openWO==='function'&&openWO('${escText(item.wo_id)}')"><div><b>${escText(item.wo_no||'دستورکار')}</b><span>${formatDate(item.at)}</span></div><p>علت ثبت‌شده: ${escText(item.root_cause)}</p>${item.action?`<p>اقدام اصلاحی ثبت‌شده: ${escText(item.action)}</p>`:''}<span class="eqv2-go">بازکردن دستورکار ←</span></article>`).join('')}</div></section>`);
-      return sections.join('')||empty('ریسک یا فرصت تأییدشده و متصل به این تجهیز ثبت نشده است.');
+      return dossierPanel('risk',a.id)+sections.join('');
     }
     return empty('بخش پرونده در دسترس نیست.');
   }
@@ -246,6 +505,9 @@
   const STRUCTURE_CONFLICT_WARNING='نوع Canonical از جایگاه محاسبه شده است؛ تعارض ذخیره‌شده برای بررسی گزارش شده است';
   const STRUCTURE_DEPTH_WARNING='عمق ساختار بیش از سه سطح است؛ رکورد حفظ شده و فقط گزارش می‌شود';
   const STRUCTURE_MESSAGES={
+    INVENTORY_ITEM_REQUIRED:'برای افزودن به قطعات یدکی حیاتی، قلم موجود انبار را انتخاب کنید.',
+    SPARE_RESTORE_REQUIRED:'اتصال این قلم بایگانی شده است. آن را از تب قطعات یدکی حیاتی بازیابی کنید.',
+
     STRUCTURE_PARENT_KIND_INVALID:'سطح انتخاب‌شده برای ثبت این بخش مجاز نیست.',
     SUBSYSTEM_REQUIRED:'برای افزودن قطعه اصلی، یک زیرسیستم تجهیز انتخاب کنید.',
     MAIN_COMPONENT_REQUIRED:'برای افزودن زیرقطعه، یک قطعه اصلی زیرسیستم انتخاب کنید.',
@@ -513,6 +775,10 @@
         ${hasChildren?`<button type="button" class="eqv2-structure-toggle" aria-expanded="${expanded}" aria-label="${loading?'در حال بارگذاری':expanded?'بستن':'باز کردن'} سطوح پایین‌تر از ${escText(node.name||node.code||'')}" ${loading?'disabled':''} onclick="eqv2StructureToggle('${escText(node.id)}')">${loading?'…':expanded?'▾':'◂'}</button>`:'<span class="eqv2-structure-leaf" aria-hidden="true"></span>'}
         <b>${escText(node.name||'بدون نام')}</b><small class="eqv2-structure-section-count">${escText(structureChildCountLabel(node,sectionCount))}</small>
         ${node.archived?'<span class="badge b-orange">بایگانی</span>':''}
+        ${!node.archived&&!hasConflict&&['main-component','sub-component'].includes(node.nodeKind)
+          ?node.criticalSpare?'<span class="badge b-red">قطعه یدکی حیاتی</span>'
+          :caps.update?`<label class="eqv2-structure-critical"><input type="checkbox" onchange="if(this.checked){this.checked=false;eqv2StructureEdit('${escText(node.id)}',true);}"> افزودن به قطعات یدکی حیاتی</label>`:''
+          :''}
         ${showRowWarning?`<span class="badge b-orange eqv2-structure-legacy-warning">${escText(warningText)}</span>`:''}
       </td>
       <td>${structureCell(node.code)}</td>
@@ -736,8 +1002,9 @@
     const heading=`<section class="eqv2-section-heading"><div><span>ساختار تجهیز</span><h2>ساختار تجهیز</h2><p>${STRUCTURE_GUIDE}</p></div>
       <div class="eqv2-section-actions">
         ${caps.create?(levelNode.nodeKind==='equipment'?`<button type="button" class="btn btn-sm btn-primary" onclick="eqv2StructureAddRoot()">＋ افزودن زیرسیستم تجهیز</button><button type="button" class="btn btn-sm btn-ghost" onclick="eqv2StructureAddMain()">＋ افزودن قطعه اصلی زیرسیستم</button>`:addKind?`<button type="button" class="btn btn-sm btn-primary" onclick="eqv2StructureAdd('${escText(levelNode.id)}')">＋ ${structureAddLabel(addKind)}</button>`:''):''}
+        ${caps.create&&caps.suggest&&addKind?`<button type="button" class="btn btn-sm btn-ghost" onclick="eqv2StructureAdd('${escText(levelNode.id)}')">✦ پیشنهاد سلن: ${escText(STRUCTURE_KIND_LABEL[addKind]||addKind)}</button>`:''}
         ${caps.archive?`<button type="button" class="btn btn-sm btn-ghost" onclick="eqv2StructureArchivedToggle()">${E.structureArchived?'نمایش بخش‌های فعال':'نمایش بایگانی'}</button>`:''}
-      </div></section><div class="eqv2-structure-tools"><label class="eqv2-structure-search"><span>جستجوی نام یا کد</span><input id="eqv2StructureSearch" type="search" value="${escText(E.structureQuery)}" placeholder="نام یا کد ساختار تجهیز…" oninput="eqv2StructureSearch(this.value)"></label><div class="eqv2-structure-tools-actions"><button type="button" class="btn btn-sm btn-ghost" onclick="eqv2StructureExpandAll(true)" ${E.structureBulkLoading||!expandable.length?'disabled title="ساختار تجهیز بخش پایین‌تری ندارد"':''}>بازکردن همه</button><button type="button" class="btn btn-sm btn-ghost" onclick="eqv2StructureExpandAll(false)" ${E.structureBulkLoading||!canCollapseAll?'disabled title="سطح بازی برای بستن وجود ندارد"':''}>بستن همه</button></div>${bulkStatus?`<span class="eqv2-structure-bulk-status" role="status" aria-live="polite">${escText(bulkStatus)}</span>`:''}</div>`;
+      </div></section>${caps.suggest?wholePanel('whole-tree',a):''}<div class="eqv2-structure-tools"><label class="eqv2-structure-search"><span>جستجوی نام یا کد</span><input id="eqv2StructureSearch" type="search" value="${escText(E.structureQuery)}" placeholder="نام یا کد ساختار تجهیز…" oninput="eqv2StructureSearch(this.value)"></label><div class="eqv2-structure-tools-actions"><button type="button" class="btn btn-sm btn-ghost" onclick="eqv2StructureExpandAll(true)" ${E.structureBulkLoading||!expandable.length?'disabled title="ساختار تجهیز بخش پایین‌تری ندارد"':''}>بازکردن همه</button><button type="button" class="btn btn-sm btn-ghost" onclick="eqv2StructureExpandAll(false)" ${E.structureBulkLoading||!canCollapseAll?'disabled title="سطح بازی برای بستن وجود ندارد"':''}>بستن همه</button></div>${bulkStatus?`<span class="eqv2-structure-bulk-status" role="status" aria-live="polite">${escText(bulkStatus)}</span>`:''}</div>`;
     const focusCard=focusNode?`<section class="eqv2-structure-panel" aria-label="پنل جزئیات جزء ساختاری">
       <div class="eqv2-structure-panel-head"><b>جزئیات: ${escText(focusNode.name||focusNode.code||'')}</b>
         <button type="button" class="btn btn-sm btn-ghost" onclick="eqv2StructureClose()">بستن / بازگشت به سطح قبلی</button></div>
@@ -798,6 +1065,7 @@
   function structureDrawerFieldHtml(field,state){
     const value=state.values[field.id]==null?'':state.values[field.id];
     const id=`eqv2-structure-${field.id}`,required=field.required?' required aria-required="true"':'';
+    if(field.kind==='checkbox')return`<div class="eqv2-structure-field"><label for="${id}"><input id="${id}" data-structure-field="${field.id}" type="checkbox" ${value===true?'checked':''}> ${escText(field.label)}</label><small>برای افزودن، قلم واقعی انبار را در همین فرم انتخاب کنید.</small></div>`;
     if(field.kind==='inventory')return`<div class="eqv2-structure-field eqv2-structure-inventory-field">
       <label for="${id}-search">جستجوی قلم موجود (کد، نام، شماره فنی یا برند)</label>
       <div class="eqv2-structure-inventory-search"><input id="${id}-search" type="search" data-structure-inventory-search placeholder="ابتدا قلم واقعی انبار را جستجو کنید…"><button type="button" class="btn btn-sm btn-ghost" data-structure-action="inventory-search">جستجو</button></div>
@@ -818,11 +1086,87 @@
       <label for="eqv2StructureParentChoice">زیرسیستم تجهیز *</label><select id="eqv2StructureParentChoice"><option value="">— انتخاب زیرسیستم تجهیز —</option>${choices}</select>
       <div class="eqv2-structure-parent-picker-actions"><button type="button" class="btn btn-primary" data-structure-action="parent-continue" disabled>ادامه با این زیرسیستم تجهیز</button></div></div>`;
   }
+  function structureAdvisorMarkup(){
+    if(!E.structure?.capabilities?.suggest)return'';
+    return`<details class="eqv2-structure-advisor" open>
+      <summary>مشاوره با سلن برای این سطح از ساختار</summary>
+      <label for="eqv2StructureQuestion">پرسش یا توضیح شما</label>
+      <textarea id="eqv2StructureQuestion" rows="3" maxlength="4000" placeholder="مثلاً برای این زیرسیستم چه قطعات اصلی پیشنهاد می‌کنی؟"></textarea>
+      <label for="eqv2StructureAttachment">فایل یا تصویر تکمیلی (حداکثر ۸ مگابایت)</label>
+      <input id="eqv2StructureAttachment" type="file" accept=".txt,.md,.csv,.xlsx,.docx,.pdf,.jpg,.jpeg,.png,.webp">
+      <button type="button" class="btn btn-sm btn-primary" data-structure-action="advise">تحلیل و پیشنهاد</button>
+      <p data-structure-advisor-status role="status"></p>
+      <div data-structure-advisor-results></div>
+    </details>`;
+  }
+  const structureAdvisorMessages={
+    NO_CAPABLE_PROVIDER:'برای این ورودی سرویس تحلیل فعال نیست. تحلیل تصویر به مدلی با پشتیبانی تصویر نیاز دارد.',
+    STRUCTURE_ADVISOR_PROVIDER_POLICY:'سیاست سلن اجازهٔ این تحلیل را به سرویس پیکربندی‌شده نمی‌دهد.',
+    STRUCTURE_ADVISOR_ATTACHMENT_TYPE:'نوع فایل پشتیبانی نمی‌شود.',
+    STRUCTURE_ADVISOR_ATTACHMENT_INVALID:'فایل معتبر نیست یا بیش از ۸ مگابایت است.',
+    STRUCTURE_ADVISOR_NO_TEXT:'متنی از فایل استخراج نشد. برای PDF اسکن‌شده، تصویر صفحهٔ مربوط را بارگذاری کنید.',
+    STRUCTURE_ADVISOR_INPUT_REQUIRED:'پرسش یا فایل تکمیلی را وارد کنید.',
+    STRUCTURE_ADVISOR_RESPONSE_INVALID:'پاسخ قابل استفاده‌ای از سرویس سلن دریافت نشد.',
+    STRUCTURE_ADVISOR_FAILED:'سرویس سلن پاسخ نداد. دوباره تلاش کنید.'
+  };
+  async function structureDrawerAdvise(view,button){
+    const root=view.root,state=structureDrawerController.state;
+    const question=root.querySelector('#eqv2StructureQuestion').value.trim()||'با توجه به تجهیز و والد انتخاب شده، فقط اجزای مستقیم همین سطح را پیشنهاد بده؛ موارد موجود را تکرار نکن و موارد نامطمئن را مشخص کن.';
+    const file=root.querySelector('#eqv2StructureAttachment').files[0];
+    const status=root.querySelector('[data-structure-advisor-status]');
+    const results=root.querySelector('[data-structure-advisor-results]');
+    results.replaceChildren();view.suggestions=[];
+    if(!question&&!file){status.textContent=structureAdvisorMessages.STRUCTURE_ADVISOR_INPUT_REQUIRED;return;}
+    if(file&&file.size>8*1024*1024){status.textContent=structureAdvisorMessages.STRUCTURE_ADVISOR_ATTACHMENT_INVALID;return;}
+    status.textContent='سلن در حال تحلیل پرونده و ورودی شماست…';
+    button.disabled=true;
+    try{
+      const attachment=file?{name:file.name,base64:await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onerror=reject;
+        reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+        reader.readAsDataURL(file);
+      })}:null;
+      if(E.structureDrawerView!==view)return;
+      const response=await R().structureAdvisor(state.rootEquipmentId,{kind:state.kind,parentId:state.selectedParentId,nodeId:state.node?.id,question,attachment,formDraft:structureDrawerCollectValues(root)});
+      if(E.structureDrawerView!==view)return;
+      view.suggestions=response.data.suggestions;
+      const fields=window.BFGStructureDrawerController.formFields(state.kind);
+      const descriptions=view.suggestions.map((suggestion,index)=>{
+        const values=fields.filter(field=>Object.hasOwn(suggestion.fields,field.id));
+        return `<article class="eqv2-structure-advisor-result">
+          <ul>${values.map(field=>`<li><b>${escText(field.label)}</b> ${escText(field.id==='status'?structureStatusLabel(suggestion.fields[field.id]):suggestion.fields[field.id])}</li>`).join('')}</ul>
+          ${[suggestion.reason,suggestion.source,suggestion.uncertainty].filter(Boolean).map(line=>`<p>${escText(line)}</p>`).join('')}
+          <button type="button" class="btn btn-sm btn-ghost" data-structure-action="apply-advice" data-index="${index}">انتقال به فیلدهای فرم</button></article>`;
+      });
+      results.innerHTML=descriptions.join('');
+      status.textContent=[structureAdvisorMessages[response.data.notice],descriptions.length?'پیشنهاد را بررسی و برای انتقال به فرم انتخاب کنید.':'سلن برای این سطح پیشنهاد قابل استفاده‌ای پیدا نکرد.'].filter(Boolean).join(' ');
+    }catch(error){
+      const code=error.payload?.error||error.message;
+      status.textContent=structureAdvisorMessages[code]||STRUCTURE_MESSAGES[code]||'تحلیل سلن انجام نشد.';
+    }finally{button.disabled=false;}
+  }
+  function structureDrawerApplyAdvice(view,index){
+    if(structureDrawerController.state.saving)return;
+    const suggestion=view.suggestions?.[index];
+    if(!suggestion)return;
+    const current=structureDrawerCollectValues(view.root);
+    const entries=Object.entries(suggestion.fields);
+    if(entries.some(([key,value])=>current[key]!==''&&String(current[key])!==String(value))
+      &&!window.confirm('بعضی فیلدها مقدار دارند. مقادیر پیشنهادی جایگزین شوند؟'))return;
+    for(const [key,value] of entries){
+      const field=view.root.querySelector(`[data-structure-field="${CSS.escape(key)}"]`);
+      if(field)field.value=value;
+    }
+    structureDrawerController.setValues(structureDrawerCollectValues(view.root));
+    view.root.querySelector('[data-structure-advisor-status]').textContent='پیشنهاد به فرم منتقل شد. پس از بررسی یا ویرایش، ذخیره را بزنید.';
+  }
   function structureDrawerMarkup(state){
     const kindLabel=STRUCTURE_KIND_LABEL[state.kind]||'جزء ساختاری';
     const title=state.mode==='parent-picker'?'انتخاب زیرسیستم تجهیز':`${state.mode==='edit'?'ویرایش':'افزودن'} ${kindLabel}`;
     const content=state.mode==='parent-picker'?structureParentPickerHtml():`<div class="eqv2-structure-parent-banner"><b>${escText(structureDrawerParentText(state.parent))}</b></div>
       <div class="eqv2-structure-kind-readonly" aria-label="نوع ساختاری فقط‌خواندنی"><span>نوع ساختاری · تعیین‌شده بر اساس جایگاه</span><b>${escText(kindLabel)}</b></div>
+      ${structureAdvisorMarkup()}
       <form id="eqv2StructureForm" class="eqv2-structure-form" novalidate>${window.BFGStructureDrawerController.formFields(state.kind).map(field=>structureDrawerFieldHtml(field,state)).join('')}</form>`;
     const actions=state.mode==='parent-picker'?`<button type="button" class="btn btn-ghost" data-structure-action="cancel">انصراف</button><button type="button" class="btn btn-ghost" data-structure-action="close">بستن</button>`:
       `<button type="button" class="btn btn-primary" data-structure-action="save" ${state.saving?'disabled':''}>${state.saving?'در حال ذخیره…':'ذخیره'}</button><button type="button" class="btn btn-ghost" data-structure-action="cancel" ${state.saving?'disabled':''}>انصراف</button><button type="button" class="btn btn-ghost" data-structure-action="close" ${state.saving?'disabled':''}>بستن</button>`;
@@ -868,6 +1212,8 @@
         const action=button.dataset.structureAction;
         if(action==='close'||action==='cancel'){void structureDrawerController.close(action);return;}
         if(action==='parent-continue'){void structureDrawerUseSelectedParent(root);return;}
+        if(action==='advise'){void structureDrawerAdvise(view,button);return;}
+        if(action==='apply-advice'){structureDrawerApplyAdvice(view,Number(button.dataset.index));return;}
         if(action==='inventory-search'){void structureDrawerSearchInventory(root);return;}
         if(action==='save'){void structureDrawerSubmit(root);}
       },
@@ -922,7 +1268,7 @@
   function structureDrawerCollectValues(root){
     const values={};
     root.querySelectorAll('[data-structure-field]').forEach(field=>{
-      values[field.dataset.structureField]=field.value;
+      values[field.dataset.structureField]=field.type==='checkbox'?field.checked:field.value;
     });
     const query=root.querySelector('[data-structure-inventory-search]');if(query)values.inventoryQuery=query.value;
     return values;
@@ -978,9 +1324,9 @@
   function structureFormInitialValues(mode,kind,node,prefill){
     if(mode==='edit')return{
       name:node.name||'',code:node.code||'',componentType:node.componentType||'',brand:node.brand||'',
-      manufacturer:node.manufacturer||node.maker||'',model:node.model||'',partNumber:node.partNumber||'',
+      manufacturer:node.manufacturer||node.maker||'',model:node.model||'',partNumber:node.partNumber||'',serial:node.serial||'',
       requiredQuantity:node.requiredQuantity==null?'':node.requiredQuantity,unit:node.unit||'',status:node.status||'',crit:node.crit||'',
-      technicalSpecification:node.technicalSpecification||'',structureNotes:node.structureNotes||'',inventoryItemId:node.inventoryItemId||''
+      technicalSpecification:node.technicalSpecification||'',structureNotes:node.structureNotes||'',inventoryItemId:node.inventoryItemId||'',addCriticalSpare:prefill?.addCriticalSpare===true
     };
     return{status:'active',...(kind==='subsystem'?{}:{inventoryItemId:''}),...(prefill||{})};
   }
@@ -1003,6 +1349,7 @@
   async function structureDrawerSaved(result,state){
     const node=result.data;
     if(E.structurePendingReject){const draftId=E.structurePendingReject;E.structurePendingReject=null;await R().actionReject(draftId).catch(()=>{});}
+    if(state.values.addCriticalSpare)E.spares=null;
     E.structureSelected=String(node.id);E.structureQuery='';E.tab='structure';
     structureDrawerRequestParentPath(state.mode==='edit'?(structureNodeById(node.parent)||state.parent):state.parent);
     toast(state.mode==='edit'?'ویرایش جزء ساختاری پس از commit در PostgreSQL ثبت شد.':'جزء ساختاری پس از پاسخ 201 و commit در PostgreSQL ثبت شد.');
@@ -1059,11 +1406,11 @@
     if(parent){openStructureForm({mode:'create',kind:'main-component',parent});return;}
     structureDrawerOpen({mode:'parent-picker',kind:'main-component',parent:null,values:{}});
   }
-  function structureEdit(nodeId){
+  function structureEdit(nodeId,addCriticalSpare=false){
     const st=E.structure;if(!st||!st.capabilities.update){toast('مجوز ویرایش ساختار را ندارید',1);return;}
     const node=structureNodeById(nodeId);if(!node)return;
     const parent=structureNodeById(node.parentId);if(!parent)return;
-    openStructureForm({mode:'edit',kind:node.nodeKind,node,parent});
+    openStructureForm({mode:'edit',kind:node.nodeKind,node,parent,prefill:addCriticalSpare?{addCriticalSpare:true}:null});
   }
   function structureMoveModal(nodeId){
     const st=E.structure;if(!st)return;
@@ -1247,11 +1594,23 @@
     if(!purchase||!purchase.at)return notRecorded;
     return`<div><b>${formatDate(purchase.at)}</b><small class="muted">رسید ${escText(purchase.entryNo||'—')} · ${purchase.qty==null?'—':faText(purchase.qty)} ${escText(part.unit||'')}</small></div>`;
   }
+
+  const wholeDrafts=new Map();
+  function wholePanel(kind,a){const key=String(a.id)+':'+kind,prev=wholeDrafts.get(key);return `<section class="eqv2-subsection" data-whole-kind="${kind}"><h3>${kind==='whole-tree'?'✦ سلن | پیشنهاد درخت کامل تجهیز':'✦ سلن | برنامه نگهداری و چک‌لیست'}</h3><p>تحلیل کل تجهیز با توجه به نام، مدل، کاربرد، ساختار موجود و مستند تکمیلی؛ خروجی صرفاً پیشنهادی است.</p><textarea data-whole-question rows="2" maxlength="4000" placeholder="کاربرد تجهیز، شرایط کار و نکات تکمیلی (اختیاری)"></textarea><label>فایل یا تصویر کمکی (اختیاری، حداکثر ۸ مگابایت)<input data-whole-file type="file" accept=".txt,.md,.csv,.xlsx,.docx,.pdf,.jpg,.jpeg,.png,.webp"></label><button type="button" class="btn btn-primary" onclick="eqv2WholeAnalyze(this)">✦ تحلیل کامل با سلن</button><p data-whole-status role="status">${prev?'پیشنهاد قبلی؛ برای تغییرات جدید دوباره تحلیل کنید.':''}</p><div data-whole-results>${prev?wholeResults(kind,prev):''}</div></section>`;}
+  function wholeResults(kind,data){const header=`<p class="muted">مدل: ${escText(data.provider||'—')} / ${escText(data.model||'—')} ${data.notice?' | بخشی از زمینه به دلیل حجم محدود شده است.':''} · هیچ داده‌ای ثبت نشده است.</p>`;if(kind==='whole-tree'){function list(nodes,path=[],level=0){return `<ul class="eqv2-checklist">${(nodes||[]).map((n,i)=>{const p=[...path,i];return `<li><b>${['زیرسیستم','قطعه اصلی','زیرقطعه'][level]}: ${escText(n.name)}</b><p>${escText([n.reason,n.source,n.uncertainty].filter(Boolean).join(' | '))}</p>${E.structure?.capabilities?.create?`<button class="btn btn-sm btn-ghost" data-draft-path="${p.join('.') }" onclick="eqv2WholeNode(this)">انتقال به فرم ثبت</button>`:''}${level<2&&n.children?.length?list(n.children,p,level+1):''}</li>`;}).join('')}</ul>`;}return header+list(data.tree);}
+    return header+[['operations','نگهداری عملیاتی'],['checks','چکاپ و چک‌لیست بازرسی']].map(([key,title])=>`<h3>${title}</h3>${(data[key]||[]).map((p,i)=>`<article class="eqv2-suggestion-card"><b>${escText(p.title)}</b><p>تناوب: ${p.intervalDays?escText(p.intervalDays)+' روز':'نیازمند تعیین'} · ${escText(p.instructions)}</p><ul>${(p.checklist||[]).map(x=>`<li>${escText(x)}</li>`).join('')}</ul><p>${escText([p.safety,p.source,p.uncertainty].filter(Boolean).join(' | '))}</p><button class="btn btn-sm btn-ghost" data-pm-group="${key}" data-pm-index="${i}" onclick="eqv2WholePM(this)">انتقال به فرم PM</button></article>`).join('')||'<p>پیشنهادی دریافت نشد.</p>'}`).join('');}
+  async function wholeAnalyze(button){const panel=button.closest('[data-whole-kind]'),kind=panel.dataset.wholeKind,id=String(E.detailId),file=panel.querySelector('[data-whole-file]').files[0],status=panel.querySelector('[data-whole-status]');if(file&&file.size>8*1024*1024){status.textContent='حجم فایل بیش از ۸ مگابایت است.';return;}button.disabled=true;status.textContent='در حال تحلیل کل تجهیز…';try{const attachment=file?{name:file.name,base64:await new Promise((resolve,reject)=>{const r=new FileReader();r.onerror=reject;r.onload=()=>resolve(String(r.result).split(',')[1]);r.readAsDataURL(file);})}:null;const result=await R().structureAdvisor(id,{kind,question:panel.querySelector('[data-whole-question]').value,attachment});if(!panel.isConnected||id!==String(E.detailId))return;wholeDrafts.set(id+':'+kind,result.data);panel.querySelector('[data-whole-results]').innerHTML=wholeResults(kind,result.data);status.textContent='پیشنهاد آماده بررسی است.';}catch(error){const code=error.payload?.error||error.code||error.message;status.textContent=structureAdvisorMessages[code]||('تحلیل انجام نشد: '+code);}finally{button.disabled=false;}}
+  function wholeNode(button){const data=wholeDrafts.get(String(E.detailId)+':whole-tree'),path=button.dataset.draftPath.split('.').map(Number);let arr=data?.tree,node,parentProposal;for(const i of path){parentProposal=node;node=arr?.[i];arr=node?.children;}if(!node)return;const kind=['subsystem','main-component','sub-component'][path.length-1];const st=E.structure;if(!st?.capabilities?.create)return;const parentKind=['equipment','subsystem','main-component'][path.length-1];const parents=path.length===1?[structureNodeById(st.root.id)]:flattenStructure(st.nodes).filter(n=>n.nodeKind===parentKind&&!n.archived&&n.validRelation!==false);const normalize=s=>String(s||'').trim().replace(/ي/g,'ی').replace(/ك/g,'ک');const preferred=path.length===1?parents[0]:parents.find(p=>normalize(p.name)===normalize(parentProposal?.name));if(!preferred){toast('ابتدا والد پیشنهادی «'+(parentProposal?.name||'')+'» را ثبت کنید یا ساختار را کامل باز کنید.',1);return;}const exists=(preferred.children||[]).some(n=>normalize(n.name)===normalize(node.name));if(exists){toast('جزء هم‌نام از قبل وجود دارد؛ فرم ویرایش موجود را بررسی کنید.',1);return;}openStructureForm({mode:'create',kind,parent:preferred,prefill:{name:node.name,technicalSpecification:[node.reason,node.source,node.uncertainty].filter(Boolean).join('\n')}});}
+  function wholePM(button){const data=wholeDrafts.get(String(E.detailId)+':pm-program');const task=data?.[button.dataset.pmGroup]?.[Number(button.dataset.pmIndex)];if(!task)return;const ui=window.BFGMaintenance?.pmUi;if(!ui?.openSuggestion){toast('فرم PM در دسترس نیست.',1);return;}ui.openSuggestion(String(E.detailId),task);}
+  function documentedSpareTable(a){const ext=a.ext||{},rows=Array.isArray(ext.mdiSource?.spares)?ext.mdiSource.spares:(Array.isArray(ext.keyParts)?ext.keyParts.map(name=>({name})):[]);if(!rows.length)return'';const links=E.spares?.parts||[];return `<section class="eqv2-subsection"><h3>قطعات مستند شناسنامه و تطبیق انبار</h3><p>مشخصات سند، پیشنهاد اتصال و موجودی واقعی جدا هستند. اتصال فقط با تأیید شما انجام می‌شود.</p><div class="tbl-wrap"><table><thead><tr><th>قطعه</th><th>هدف مستند</th><th>مشخصات و کد منبع</th><th>کنترل اتصال</th></tr></thead><tbody>${rows.map((r,i)=>{const code=String(r.note||'').match(/کد انبار:\s*(\d{5,12})/)?.[1];const exact=code?links.filter(l=>String(l.code)===code):[];return `<tr><td>${escText(r.name)}<br>${escText(r.critical||'')}</td><td>${escText(r.target||'نیازمند تعیین')}</td><td>${escText(r.note||'نیازمند تکمیل')}</td><td>${exact.length?'کد در اتصالات موجود دیده شد؛ هدف را کنترل کنید.':'نیازمند تطبیق'} ${E.spares?.capabilities?.create?`<button class="btn btn-sm btn-ghost" data-doc-index="${i}" onclick="eqv2DocumentedSpare(this)">جستجو و اتصال</button>`:''}</td></tr>`;}).join('')}</tbody></table></div></section>`;}
+  async function documentedSpare(button){const index=Number(button.dataset.docIndex),a=E.detail?.asset||E.detail;/* rows are retained by the rendered panel */const row=button.closest('tr');if(!row)return;const cells=row.cells;const name=cells[0].innerText.split('\n')[0],target=cells[1].innerText,notes=cells[2].innerText,code=notes.match(/کد انبار:\s*(\d{5,12})/)?.[1];spareAdd();const search=document.getElementById('spareItemQuery'),sel=document.getElementById('spareTarget'),note=document.getElementById('spareNotes');if(!search)return;const targetCode=target.split(' (')[0].trim();const match=(E.spares?.targets||[]).find(t=>String(t.code||'').toLowerCase()===targetCode.toLowerCase());if(sel&&match){sel.value=match.id;spareTargetChanged();}if(note)note.value=(name+' | هدف سند: '+target+' | '+notes).slice(0,2000);search.value=code||name;await spareItemSearch();}
+  window.eqv2WholeAnalyze=wholeAnalyze;window.eqv2WholeNode=wholeNode;window.eqv2WholePM=wholePM;window.eqv2DocumentedSpare=documentedSpare;
+
   function sparesSection(a){
     const equipmentId=E.detailId||a.id;
     const sp=E.spares;
     const ext=a.ext||{},keyParts=Array.isArray(ext.keyParts)?ext.keyParts:[];
-    const noted=keyParts.length?`<section class="eqv2-subsection"><h3>قطعات کلیدیِ متنی در پرونده قدیمی</h3><p class="muted">این متن از ext آمده و قلم انبار یا موجودی محسوب نمی‌شود؛ برای اتصال واقعی، قلم را از جستجوی انبار اضافه کنید.</p><div class="eqv2-parts-chips">${keyParts.map(part=>`<span>${escText(part)}</span>`).join('')}</div></section>`:'';
+    const noted=documentedSpareTable(a);
     const heading=(actions='')=>`<section class="eqv2-section-heading"><div><span>اتصال واقعی به قلم انبار · موجودی فقط از دفتر انبار</span><h2>قطعات یدکی حیاتی</h2><p>فقط لینک‌های واقعی asset_spare_parts و items نمایش داده می‌شوند؛ موجودی تایپ‌کردنی نیست و قلم جدید خودکار ساخته نمی‌شود.</p></div><div class="eqv2-section-actions">${actions}</div></section>`;
     if(!sp||String(sp.equipmentId)!==String(equipmentId)){
       queueSparesLoad(equipmentId);
@@ -1616,7 +1975,10 @@
     const win=window.open('','_blank');
     if(!win||!win.document){identitySay({code:'POPUP_BLOCKED'});return false;}
     win.document.open();win.document.write(html);win.document.close();
-    try{win.focus();win.print();}catch(_){}
+    const print=()=>{try{win.focus();win.print();}catch(_){}};
+    const pending=[...(win.document.images||[])].filter(image=>!image.complete);
+    if(pending.length)Promise.allSettled(pending.map(image=>image.decode())).then(print);
+    else print();
     return true;
   }
   async function qrModal(id){
@@ -1638,25 +2000,8 @@
   async function printIdentity(id){
     try{
       const {data:a}=await R().get(id||E.detailKey);
-      const {identity,link,qr}=identityFor(a);
-      let sparesModel={state:'unavailable',rows:[]};
-      if(typeof R().spares==='function'){
-        try{
-          const result=await R().spares(a.id);
-          const parts=((result.data&&result.data.parts)||[]).filter(part=>!part.archived);
-          sparesModel={state:parts.length?'ok':'empty',rows:parts};
-        }catch(_){sparesModel={state:'unavailable',rows:[]};}
-      }
-      const html=identity.identityCardHtml({
-        asset:a,
-        labels:{status:statusInfo(a)[0],operationalStatus:identityOperationalLabel(a),
-          installDate:(a.install_date||a.install)?formatDate(a.install_date||a.install):null},
-        spares:sparesModel,link,qr,
-        printedBy:typeof ME!=='undefined'&&ME?(ME.name||ME.username||null):null,
-        printedAt:typeof jDateTime==='function'?jDateTime():null,
-        logo:typeof LOGO!=='undefined'?LOGO:null
-      });
-      openPrintWindow(html);
+      const {identity,model}=await passportModelFor(a);
+      openPrintWindow(identity.identityCardHtml(model));
     }catch(error){identitySay(error);}
   }
   async function printQrLabels(id){
@@ -1673,19 +2018,65 @@
   // passport route and the batch printer so every surface shows identical PostgreSQL facts.
   async function passportModelFor(a){
     const {identity,link,qr}=identityFor(a);
-    let sparesModel={state:'unavailable',rows:[]};
-    if(typeof R().spares==='function'){
+    const sessionId=window.BFGBackend?.user?.id;
+    const [sparesResult,tree,docs,calibrations,pmResult,historyResult]=await Promise.all([
+      Promise.resolve().then(()=>R().spares(a.id)).catch(()=>null),
+      Promise.resolve().then(()=>R().structure(a.id,{depth:3})).catch(()=>null),
+      Promise.resolve().then(()=>window.bfgApi('/api/equipment/'+encodeURIComponent(a.id)+'/dossier/documents')).catch(()=>null),
+      Promise.resolve().then(()=>window.bfgApi('/api/equipment/'+encodeURIComponent(a.id)+'/dossier/records/calibration')).catch(()=>null),
+      Promise.resolve().then(()=>window.bfgApi('/api/pm-plans?assetId='+encodeURIComponent(a.id),{cache:'no-store'})).catch(()=>null),
+      Promise.resolve().then(()=>window.bfgApi('/api/maintenance/history-r4104',{cache:'no-store'})).catch(()=>null)
+    ]);
+    if(sessionId!==window.BFGBackend?.user?.id)throw Error('SESSION_CHANGED');
+    const parts=(sparesResult?.data?.parts||[]).filter(part=>!part.archived);
+    const sparesModel={state:sparesResult?(parts.length?'ok':'empty'):'unavailable',rows:parts};
+    const structureRows=[];
+    const levels=['زیرسیستم','قطعهٔ اصلی','زیرقطعه'];
+    const walk=(nodes,level)=>nodes.forEach(node=>{
+      if(node.archived||node.validRelation===false)return;
+      structureRows.push([levels[level],node.code,node.name]);
+      if(level<2)walk(node.children||[],level+1);
+    });
+    walk(tree?.data?.nodes||[],0);
+    // R4107-UI2: printing uses the same authenticated evidence and PM APIs as the live views.
+    const planData=Array.isArray(pmResult?.data)?pmResult.data.filter(p=>p.assetId===a.id&&!p.archivedAt&&!p.deletedAt):null;
+    const detailPlans=new Map((a.pm_plans||[]).map(p=>[p.id,p]));
+    const dateForPrint=value=>{if(!value||!Number.isFinite(Date.parse(value)))return null;return new Intl.DateTimeFormat('fa-IR-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'}).format(new Date(value));};
+    const maintenance=planData===null?null:planData.map(p=>{
+      const d=detailPlans.get(p.id)||{};
+      const designation=String(p.instructions||'').match(/R4105: مسئول مصوب: ([^؛\n]+)/)?.[1]?.trim();
+      const owner=designation||d.owner_name||(p.owner?'شناسه مسئول: '+p.owner:null);
+      const state=({active:'فعال',draft:'پیش‌نویس',paused:'متوقف',cancelled:'لغوشده'})[p.status]||p.status;
+      const safety=[...(Array.isArray(p.safetyRequirements)?p.safetyRequirements:[]),...(p.lotoRequired?['قفل و برچسب ایمنی']:[]),...(p.ptwRequired?['مجوز کار']:[])].map(v=>typeof v==='string'?v:(v?.title||v?.label||null)).filter(Boolean).join('، ');
+      return [p.code,p.title,state,p.scheduleBasis==='calendar'&&p.intervalDays!=null?String(p.intervalDays)+' روز':p.scheduleBasis||null,owner,owner?(p.owner?'شناسه متصل':'حساب فعال متصل نیست'):null,dateForPrint(p.nextDueAt),safety];
+    });
+    const hd=historyResult?.data;
+    const hm=hd?.format==='BFG-R4104-HISTORY-1'&&Array.isArray(hd.rows)?historicalEvidence(hd.rows,a.id):null;
+    const historyRow=r=>{const e=r.effective;return [r.id+' / '+String(r.version??'—'),e.date_jalali,e.activity,e.technician,e.result,e.parts,e.notes];};
+    const historical=hm?{direct:hm.direct.map(historyRow),group:hm.group.map(historyRow),ok:hm.ok.length,nok:hm.nok.length,asOf:dateForPrint(hd.asOf)}:null;
+    const documents=docs?.data?.records||[];
+    const image=documents.find((doc,index)=>(index===0||documents[index-1].code!==doc.code)&&doc.category==='photo'&&doc.validity==='valid'&&!doc.target_id&&
+      /^image\/(png|jpeg|webp|gif)$/.test(doc.media_type)&&doc.byte_size<=3*1024*1024);
+    let photo=null;
+    if(image){
       try{
-        const result=await R().spares(a.id);
-        const parts=((result.data&&result.data.parts)||[]).filter(part=>!part.archived);
-        sparesModel={state:parts.length?'ok':'empty',rows:parts};
-      }catch(_){sparesModel={state:'unavailable',rows:[]};}
+        const response=await fetch('/api/equipment/'+encodeURIComponent(a.id)+'/dossier/documents/'+encodeURIComponent(image.id)+'/download');
+        if(response.ok)photo=await new Promise((resolve,reject)=>{
+          const reader=new FileReader();
+          reader.onload=()=>resolve(reader.result);
+          reader.onerror=reject;
+          response.blob().then(blob=>reader.readAsDataURL(blob),reject);
+        });
+      }catch(_){}
     }
     return{identity,link,qr,model:{
       asset:a,
       labels:{status:statusInfo(a)[0],operationalStatus:identityOperationalLabel(a),
         installDate:(a.install_date||a.install)?formatDate(a.install_date||a.install):null},
-      spares:sparesModel,link,qr,
+      spares:sparesModel,link,qr,structure:tree?structureRows:null,maintenance,historical,photo,
+      documents:docs?documents.map(d=>[d.code,d.title,d.version,d.validity]):null,
+      calibrations:calibrations?(calibrations.data?.records||[]).map(r=>[r.target_name||r.details?.title,r.details?.code,r.details?.result,r.recorded_at?formatDate(r.recorded_at):null,r.details?.nextDue?formatDate(r.details.nextDue):null,r.details?.certificateNo,r.evidence_title]):null,
+      updatedAt:a.updated_at?formatDate(a.updated_at):null,
       printedBy:typeof ME!=='undefined'&&ME?(ME.name||ME.username||null):null,
       printedAt:typeof jDateTime==='function'?jDateTime():null,
       logo:typeof LOGO!=='undefined'?LOGO:null
@@ -1710,10 +2101,17 @@
       if(content)content.innerHTML=`<div class="eqv2-passport">
         <div class="eqv2-passport-toolbar noprint">
           <button class="btn btn-ghost" onclick="eqv2OpenDetail('${escText(a.code||a.id)}')">بازگشت به پرونده</button>
-          <button class="btn btn-primary" onclick="eqv2PrintIdentity('${escText(a.id)}')">🖨 چاپ شناسنامه A4</button>
+          <button class="btn btn-primary" data-print-passport>🖨 چاپ شناسنامه A4 / PDF</button>
+          <fieldset><legend>بخش‌های چاپ</legend>${Object.entries(identity.printSections)
+            .filter(([key])=>key!=='photo'||model.photo)
+            .map(([key,label])=>`<label><input type="checkbox" value="${key}" checked> ${label}</label>`).join('')}</fieldset>
         </div>
         <div class="eqv2-passport-sheet">${identity.identitySheetHtml(model)}</div>
       </div>`;
+      content?.querySelector?.('[data-print-passport]')?.addEventListener('click',()=>{
+        const sections=[...content.querySelectorAll('.eqv2-passport-toolbar input:checked')].map(input=>input.value);
+        openPrintWindow(identity.identityCardHtml({...model,sections}));
+      });
       window.scrollTo(0,0);
     }catch(error){
       E.passportError=(error&&error.payload&&error.payload.error)||(error&&error.message)||'PASSPORT_FAILED';
@@ -1956,19 +2354,24 @@
     }
     return changed;
   }
+  const reviewConflictKeys = ["name", "code", "maker", "model", "serial", "year", "install", "installDate", "power", "cls", "status", "crit", "location", "locationDescription", "notes", "functionDescription", "activityType", "manufacturerCountry", "operationalStatus", "responsibleUserId", "generalNotes", "technicalSpecification", "capacity", "panelCode", "refrigerant", "dailyOperatingHours", "criticalityScore", "keyParts"];
   function conflictKeys(answers,current){
     if(!current)return[];
-    const proposed=payloadFromAnswers(answers,false),keys=['name','code','maker','model','serial','year','installDate','power','cls','status','crit','locationDescription','functionDescription','technicalSpecification','capacity','panelCode','refrigerant','activityType','manufacturerCountry','operationalStatus','responsibleUserId','generalNotes'];
-    return keys.filter(key=>proposed[key]!=null&&proposed[key]!==''&&current[key]!=null&&current[key]!==''&&!sameValue(proposed[key],current[key]));
+    const proposed=payloadFromAnswers(answers,false);
+    return reviewConflictKeys.filter(key=>proposed[key]!=null&&proposed[key]!==''&&current[key]!=null&&current[key]!==''&&String(proposed[key])!==String(current[key]));
+  }
+  function conflictToken(key,answers,current,choice){
+    return JSON.stringify([choice,current[key],payloadFromAnswers(answers,false)[key]]);
   }
   function conflictPanel(ctx){
-    if(!ctx.selene||!ctx.actionCurrent)return'';
+    if(!ctx.selene||!ctx.actionCurrent||ctx.actionDraft?.actionType==='equipment.create')return'';
     const fields=conflictKeys(ctx.answers,ctx.actionCurrent);
-    if(!fields.length)return'<div class="eqv2-wizard-note">تعارضی با مقدار ثبت‌شده دیده نمی‌شود؛ داده‌های پیشنهادی همچنان نیازمند بازبینی شما هستند.</div>';
-    return`<section class="eqv2-conflict-panel"><b>تعارض با رکورد فعلی — تأیید صریح لازم است</b>${fields.map(key=>{
-      const label=({name:'نام تجهیز',code:'کد تجهیز',maker:'سازنده',model:'مدل',serial:'سریال',year:'سال ساخت',installDate:'تاریخ نصب',power:'توان',cls:'کلاس',status:'وضعیت فنی',crit:'بحرانیت',locationDescription:'محل توصیفی',functionDescription:'شرح عملکرد',technicalSpecification:'مشخصات فنی',capacity:'ظرفیت',panelCode:'تابلو برق',refrigerant:'نوع مبرد',activityType:'نوع فعالیت',manufacturerCountry:'کشور سازنده',operationalStatus:'وضعیت بهره‌برداری',responsibleUserId:'مسئول تجهیز',generalNotes:'ملاحظات عمومی'})[key]||key;
-      const accepted=!!ctx.answers[`acceptConflict:${key}`];
-      return`<label class="eqv2-conflict-row"><span><b>${label}</b><small>ثبت‌شده: ${escText(ctx.actionCurrent[key])} · پیشنهادی: ${escText(ctx.answers[key])}</small></span><input type="checkbox" data-sw-field="acceptConflict:${key}" ${accepted?'checked':''}><em>جایگزینی را تأیید می‌کنم</em></label>`;
+    if(!fields.length)return'<div class="eqv2-wizard-note">تعارضی با مقدار ثبت‌شده دیده نمی‌شود.</div>';
+    const labels={name:'نام تجهیز',code:'کد تجهیز',maker:'سازنده',model:'مدل',serial:'سریال',year:'سال ساخت',installDate:'تاریخ نصب',power:'توان',cls:'کلاس',status:'وضعیت فنی',crit:'بحرانیت',locationDescription:'محل توصیفی',functionDescription:'شرح عملکرد',technicalSpecification:'مشخصات فنی',capacity:'ظرفیت',panelCode:'تابلو برق',refrigerant:'نوع مبرد',activityType:'نوع فعالیت',manufacturerCountry:'کشور سازنده',operationalStatus:'وضعیت بهره‌برداری',responsibleUserId:'مسئول تجهیز',generalNotes:'ملاحظات عمومی',dailyOperatingHours:'ساعت کارکرد روزانه',criticalityScore:'امتیاز بحرانیت',keyParts:'قطعات کلیدی'};
+    const proposed=payloadFromAnswers(ctx.answers,false);
+    return `<section class="eqv2-conflict-panel"><b>تعیین تکلیف تعارض‌ها (${fields.length})</b><p>برای هر اختلاف، مقدار فعلی یا مقدار فرم را انتخاب کنید. سپس تیک تأیید نهایی را بزنید.</p>${fields.map(key=>{
+      const keep=conflictToken(key,ctx.answers,ctx.actionCurrent,'keep'), accept=conflictToken(key,ctx.answers,ctx.actionCurrent,'accept'), selected=ctx.answers['resolveConflict:'+key];
+      return `<div style="padding:10px;border-bottom:1px solid var(--border)"><b>${escText(labels[key]||key)}</b><div>فعلی: ${escText(String(ctx.actionCurrent[key]))}</div><div>پیشنهادی: ${escText(String(proposed[key]))}</div><select class="sw-input" data-sw-field="resolveConflict:${key}"><option value="">— انتخاب کنید —</option><option value="${window.BFGStepWizard.escapeHtml(keep)}" ${selected===keep?'selected':''}>حفظ مقدار فعلی</option><option value="${window.BFGStepWizard.escapeHtml(accept)}" ${selected===accept?'selected':''}>پذیرش مقدار پیشنهادی</option></select></div>`;
     }).join('')}</section>`;
   }
   function wizardSteps(ctx){
@@ -2007,7 +2410,7 @@
         {id:'dailyOperatingHours',kind:'number',label:'ساعت کارکرد روزانه',min:0,max:24,step:0.1},
         {id:'criticalityScore',kind:'number',label:'امتیاز بحرانی ثبت‌شده',min:0,max:100,step:1},
         {id:'keyParts',kind:'textarea',label:'قطعات کلیدی (متن پرونده، نه قلم انبار)',rows:2,maxLength:1000}
-      ],afterRender:wizardContext=>`${ctx.selene?`<div class="eqv2-wizard-evidence"><b>پیشنهاد سلن</b><span>منبع: ${escText(ctx.sourceLabel||'ورودی سلن')} · وضعیت اطمینان: ${ctx.confidence==null?'ثبت نشده':faText(Math.round(ctx.confidence*100))+'٪'}</span><small>هیچ پیشنهادی تا تأیید نهایی شما در تجهیز اعمال نمی‌شود.</small></div>${ctx.rawInstall?`<div class="eqv2-wizard-note">تاریخ استخراج‌شده «${escText(ctx.rawInstall)}» به تاریخ شمسی معتبر تبدیل نشد؛ مقدار در پایگاه تغییر نمی‌کند مگر آن را اصلاح کنید.</div>`:''}${conflictPanel({...ctx,answers:wizardContext.answers})}`:''}`},
+      ],afterRender:wizardContext=>`${ctx.selene?`<div class="eqv2-wizard-evidence"><b>پیشنهاد سلن</b><span>منبع: ${escText(ctx.sourceLabel||'ورودی سلن')} · وضعیت اطمینان: ${ctx.confidence==null?'ثبت نشده':faText(Math.round(ctx.confidence*100))+'٪'}</span><small>هیچ پیشنهادی تا تأیید نهایی شما در تجهیز اعمال نمی‌شود.</small></div>${ctx.rawInstall?`<div class="eqv2-wizard-note">تاریخ استخراج‌شده «${escText(ctx.rawInstall)}» به تاریخ شمسی معتبر تبدیل نشد؛ مقدار در پایگاه تغییر نمی‌کند مگر آن را اصلاح کنید.</div>`:''}<div class="eqv2-wizard-note">تعارض‌ها در مرحله مرور و ثبت تعیین تکلیف می‌شوند.</div>`:''}`},
       {id:'structure',kind:'group',title:'موقعیت و دسته‌بندی',description:'مسیر و محل فیزیکی تجهیز را انتخاب کنید. اجزای داخلی فقط از تب ساختار و فرم‌های مستقل همان نوع ثبت می‌شوند.',renderOnChange:true,fields:[
         {id:'factoryId',kind:'select',label:'کارخانه',options:()=>[
           ...(E.options.factories||[]).map(factory=>({value:factory.id,label:`${factory.code?factory.code+' — ':''}${factory.name}`}))
@@ -2028,6 +2431,7 @@
         return`<div class="eqv2-wizard-maintenance"><div class="eqv2-wizard-note">در این فاز PM موجود حذف یا بازنویسی نمی‌شود. ویرایش برنامه و اجرای چک‌لیست از مسیرهای فعلی maintenance-service انجام می‌شود.</div>${html}</div>`;
       }}
     ];
+    if(ctx.selene)steps.push({id:'__review__',kind:'review',title:'مرور و ثبت',afterRender:({answers})=>conflictPanel({...ctx,answers})});
     return steps;
   }
   function installWizardCloseGuard(){
@@ -2076,11 +2480,20 @@
   async function executeSeleneDraft(ctx,payload,answers){
     const currentVersion=ctx.asset?Number(ctx.asset.row_version||ctx.asset.rowVersion):null;
     if(ctx.actionDraft.actionType==='equipment.complete'&&(!Number.isInteger(currentVersion)||currentVersion<1))throw Object.assign(new Error('ROW_VERSION_REQUIRED'),{payload:{error:'ROW_VERSION_REQUIRED'}});
+    const accepted=[];
+    if(ctx.actionDraft.actionType!=='equipment.create'){
+      for(const key of conflictKeys(answers,ctx.actionCurrent)){
+        const choice=answers['resolveConflict:'+key];
+        if(choice===conflictToken(key,answers,ctx.actionCurrent,'keep'))delete payload[key];
+        else if(choice===conflictToken(key,answers,ctx.actionCurrent,'accept'))accepted.push(key);
+        else throw Object.assign(new Error('DRAFT_CONFLICT'),{payload:{error:'DRAFT_CONFLICT'}});
+      }
+    }
     const update=await window.bfgApi('/api/equipment/actions/drafts/'+encodeURIComponent(ctx.actionDraft.id),{
       method:'PATCH',body:JSON.stringify({
         rowVersion:ctx.actionDraft.rowVersion,proposed:payload,source:ctx.actionDraft.source,
         evidence:evidenceForAction(ctx,payload),confidence:ctx.actionDraft.confidence,
-        current:ctx.actionCurrent||null,acceptConflicts:acceptedConflicts(answers),
+        current:ctx.actionCurrent||null,acceptConflicts:accepted,
         targetId:ctx.actionDraft.targetId,recordVersion:currentVersion
       })
     });
@@ -2235,6 +2648,13 @@
   window.eqv2Select=select;window.eqv2Create=create;window.eqv2OpenWizard=openWizard;
   window.eqv2Edit=edit;window.eqv2Delete=remove;window.eqv2Columns=columns;window.eqv2SaveColumns=saveColumns;
   window.eqv2Export=exportCsv;window.eqv2Sort=sortBy;window.eqv2OpenDetail=id=>openDetail(id);window.eqv2BackToEquipment=()=>backToEquipment();
+  window.eqv2MaintenancePlan=(button,action)=>{
+    const pm=window.BFGMaintenance?.pmUi;
+    const equipmentId=E.detailId;
+    const refresh=async()=>{if(E.detail&&E.detailId===equipmentId&&E.tab==='maintenance')await renderCurrentDetail();};
+    if(action==='edit')return pm?.openEditor(button.dataset.planId,button,refresh);
+    if(action==='archive')return pm?.archiveFromDossier(button.dataset.planId,button,refresh);
+  };
   window.eqv2CloseSummary=closeSummary;window.eqv2DetailTab=async tab=>{if(!DETAIL_TABS.some(item=>item[0]===tab))return;E.tab=tab;await renderCurrentDetail();};window.eqv2Related=createRelated;
   window.eqv2StructureAdd=structureAdd;window.eqv2StructureEdit=structureEdit;window.eqv2StructureMove=structureMoveModal;
   window.eqv2StructureArchive=structureArchive;window.eqv2StructureRestore=structureRestore;window.eqv2StructureFocus=structureFocusNode;
@@ -2285,4 +2705,60 @@
     };
   }
   if(typeof ME!=='undefined'&&ME)setTimeout(restoreRoute,250);
+})();
+
+/* BFG_ACCESS_HISTORY_VIEW_V2 */
+(function(){
+  if(!window.customElements||customElements.get('bfg-access-history-v2'))return;
+  const fields=['شناسه خرابی','تاریخ خرابی (شمسی)','قطعه / زیرسیستم','شرح خرابی','اقدام تعمیراتی','وضعیت درخواست','ساعت خرابی','ساعت پایان تعمیر','مدت تعمیر (دقیقه)','نوع درخواست (کد خام)','هشدار'];
+  const known=new Set([...fields,'ردیف','کد تجهیز','نام تجهیز','تاریخ ثبت در Access','تاریخ اولیه منبع']);
+  function parse(text){
+    const blocks=text.replace(/\r\n/g,'\n').split(/\n\s*-{16,}\s*\n/);
+    const rows=[];
+    for(const block of blocks){
+      const row={};let key=null;
+      for(const line of block.split('\n')){
+        const i=line.indexOf(': '),candidate=i<0?'':line.slice(0,i);
+        if(known.has(candidate)){key=candidate;row[key]=line.slice(i+2);}
+        else if(key&&line.trim())row[key]+='\n'+line;
+      }
+      if(/^\d+$/.test(row['شناسه خرابی']||''))rows.push(row);
+    }
+    if(!rows.length)throw Error('ACCESS_HISTORY_PARSE_FAILED');
+    return rows;
+  }
+  class AccessHistory extends HTMLElement{
+    async connectedCallback(){
+      this.textContent='در حال دریافت سوابق تاریخی Access…';
+      const base='/api/equipment/'+encodeURIComponent(this.dataset.equipment)+'/dossier/documents';
+      try{
+        const response=await window.bfgApi(base);
+        if(!Array.isArray(response?.data?.records))throw Error('ACCESS_DOCUMENT_LIST_INVALID');
+        const docs=response.data.records.filter(d=>/^ACCESS-HISTORY-107-[0-9a-f]{12}$/i.test(d.code||'')&&Number(d.version)===1);
+        if(!this.isConnected)return;
+        if(!docs.length){this.textContent='هیچ سند تاریخی Access برای این تجهیز یافت نشد.';return;}
+        const section=document.createElement('section');section.className='eqv2-subsection';
+        const heading=document.createElement('h3');heading.textContent=this.dataset.group==='pm'?'بازرسی پیشگیرانه تاریخی — Access':'سوابق تاریخی Access — نوع فعالیت نیازمند تعیین';section.append(heading);
+        const note=document.createElement('p');note.textContent='منبع تأییدشده مدیر نت؛ مستقل از دستورکارهای عملیاتی. تا تعیین هم‌پوشانی، این سوابق در KPI دوباره شمارش نمی‌شوند.';section.append(note);
+        let rows=[];
+        for(const doc of docs){
+          const url=base+'/'+encodeURIComponent(doc.id)+'/download';
+          const link=document.createElement('a');link.href=url;link.textContent='دانلود سند اصلی — '+doc.code;link.className='btn btn-sm btn-ghost';section.append(link);
+          const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});
+          if(!r.ok)throw Error('HTTP '+r.status);
+          rows.push(...parse(await r.text()));
+        }
+        if(!this.isConnected)return;
+        rows=rows.filter(r=>this.dataset.group==='pm'?['574','576'].includes(r['شناسه خرابی']):!['574','576'].includes(r['شناسه خرابی']));
+        if(!rows.length){this.textContent='';return;}
+        rows.sort((a,b)=>(b[fields[1]]||'').localeCompare(a[fields[1]]||'','en'));
+        const count=document.createElement('p');count.textContent='تعداد سوابق: '+rows.length.toLocaleString('fa-IR');section.append(count);
+        const search=document.createElement('input');search.type='search';search.placeholder='جست‌وجو در سوابق Access';search.setAttribute('aria-label',search.placeholder);section.append(search);
+        const wrap=document.createElement('div');wrap.style.overflowX='auto';const table=document.createElement('table');table.style.width='100%';table.style.borderCollapse='collapse';wrap.append(table);section.append(wrap);
+        const head=table.createTHead().insertRow();for(const f of fields){const th=document.createElement('th');th.textContent=f;th.style.padding='8px';head.append(th);}
+        const body=table.createTBody();const render=()=>{body.replaceChildren();const q=search.value.trim().toLowerCase();for(const row of rows.filter(r=>Object.values(r).join(' ').toLowerCase().includes(q))){const tr=body.insertRow();for(const f of fields){const td=tr.insertCell();td.textContent=row[f]||'—';td.style.padding='8px';td.style.borderBottom='1px solid #8884';td.style.whiteSpace='pre-wrap';}}};search.addEventListener('input',render);render();this.replaceChildren(section);
+      }catch(e){if(this.isConnected)this.textContent='دریافت سوابق تاریخی Access انجام نشد: '+(e.message||'خطای ارتباط')+'؛ سند اصلی را در سربرگ اسناد و فایل‌ها بررسی کنید.';}
+    }
+  }
+  customElements.define('bfg-access-history-v2',AccessHistory);
 })();

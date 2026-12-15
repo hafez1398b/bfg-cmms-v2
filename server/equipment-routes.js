@@ -10,14 +10,63 @@ const { createEquipmentIntakeRouter } = require('./equipment-intake-routes');
 const { createSeleneActionRouter } = require('./selene-action-routes');
 const structure = require('./equipment-structure');
 const { review } = require('./structure-review');
+const { adviseStructure } = require('./structure-advisor');
 const suggestions = require('./structure-suggestions');
 const spares = require('./equipment-spares');
 const sparesSuggestions = require('./spares-suggestions');
+const dossier = require('./dossier-records');
 
 function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, security, requestStorageDir }) {
   const router = express.Router();
   router.use(authenticateToken);
   const emit = payload => io?.emit('equipment-changed', payload);
+
+  // R4.7: native instrument registry. Central registry follows the existing administrator policy.
+  const instrumentCandidates = [{"id": "6e447d6a-e008-4f28-98ea-9ae86f8db4c0", "code": "B1P01.04.02.02", "name": "گیج فشار"}, {"id": "9deb29df-1a1a-438b-947a-63d01301b4bb", "code": "B1P01.02.01.02", "name": "PT100 سی‌سانت"}, {"id": "a54c5191-b9fe-4704-baae-18adf2531487", "code": "B1P01.01.09.01", "name": "ترانسمیتر"}, {"id": "aa76157c-9d25-4d41-85ed-a65698731354", "code": "B1P01.05.02.01", "name": "گیج"}, {"id": "f52465c3-a987-4c46-87c2-f4b72ccce9d8", "code": "B1P01.05.02.02", "name": "ترانسمیتر"}, {"id": "f7a0f213-443c-4ce4-9d04-485adac4f8e0", "code": "B1P01.02.01.01", "name": "PT100 پنج‌سانت"}];
+  async function calAccess(req,write=false){
+    if(req.user?.role!=='admin')throw coded(403,'PERMISSION_DENIED');
+    await structure.assertPermission({pool,security,user:req.user},'calibration.view');
+    await structure.assertPermission({pool,security,user:req.user},'equipment.view');
+    if(write&&!canEquipment(req.user,'edit'))throw coded(403,'EQUIPMENT_PERMISSION_DENIED');
+  }
+  router.get('/calibration-registry',async(req,res,next)=>{
+    try{
+      await calAccess(req);
+      const {rows}=await pool.query(`SELECT i.*,a.name AS target_name,a.code AS target_code,r.id AS record_id,r.recorded_at::text AS recorded_at,r.details,
+        d.validity AS certificate_validity,d.id AS certificate_id
+        FROM instruments i JOIN assets a ON a.id=i.asset_id AND a.deleted_at IS NULL
+        LEFT JOIN LATERAL (SELECT rr.* FROM dossier_records rr WHERE rr.kind='calibration' AND COALESCE(rr.target_id,rr.equipment_id)=i.asset_id
+          AND rr.details->>'code'=i.code AND rr.details->>'checkType'='calibration' ORDER BY rr.recorded_at DESC,rr.created_at DESC LIMIT 1) r ON true
+        LEFT JOIN dossier_documents d ON d.id=r.evidence_id AND COALESCE(d.target_id,d.equipment_id)=i.asset_id AND d.category='certificate'
+          AND NOT EXISTS(SELECT 1 FROM dossier_documents newer WHERE newer.equipment_id=d.equipment_id AND newer.code=d.code AND newer.version>d.version)
+        ORDER BY i.code`);
+      const result=[];
+      for(const row of rows){const root=await structure.rootForAsset(pool,req.user,row.asset_id);result.push({...row,root_id:root.id,root_code:root.code,root_name:root.name});}
+      const candidates=[];
+      for(const c of instrumentCandidates){const {rows:[a]}=await pool.query('SELECT id,code,name FROM assets WHERE id=$1 AND code=$2 AND deleted_at IS NULL',[c.id,c.code]);if(a&&!result.some(i=>i.asset_id===a.id))candidates.push(a);}
+      res.json({data:{instruments:result,candidates}});
+    }catch(error){next(error);}
+  });
+  router.post('/calibration-registry',async(req,res,next)=>{
+    let client;
+    try{
+      await calAccess(req,true);
+      const {assetId,code,name,role,periodDays,accuracy}=req.body||{};
+      if(typeof assetId!=='string'||typeof code!=='string'||!/^[-A-Za-z0-9_.]{1,100}$/.test(code)||typeof name!=='string'||!name.trim()||name.length>200||!['working','master'].includes(role)||
+        (periodDays!=null&&(!Number.isInteger(periodDays)||periodDays<1||periodDays>3650))||(accuracy!=null&&(typeof accuracy!=='string'||accuracy.length>120)))throw coded(422,'CAL_REGISTRY_INVALID');
+      client=await pool.connect();await client.query('BEGIN');
+      const {rows:[target]}=await client.query("SELECT id,code,name FROM assets WHERE id=$1 AND deleted_at IS NULL AND type='eq' FOR UPDATE",[assetId]);
+      if(!target||!target.code||code!=='CAL-'+target.code)throw coded(422,'CAL_TARGET_INVALID');
+      const root=await structure.rootForAsset(client,req.user,assetId);
+      if(assetId!==root.id){const depth=await structure.structureDepth(client,root.id,assetId);if(depth==null||depth<1||depth>3)throw coded(422,'CAL_TARGET_INVALID');}
+      const {rows:[existing]}=await client.query('SELECT id FROM instruments WHERE asset_id=$1 OR code=$2',[assetId,code]);
+      if(existing)throw coded(409,'CAL_DUPLICATE');
+      const id=uuid();const {rows:[saved]}=await client.query('INSERT INTO instruments(id,code,name,asset_id,period_days,last_cal,type,cls) VALUES($1,$2,$3,$4,$5,NULL,$6,$7) RETURNING *',[id,code,name.trim(),assetId,periodDays??null,role,accuracy||null]);
+      await audit(client,req,'register-instrument',id,null,saved,'R47 existing asset '+assetId);
+      await client.query('COMMIT');res.status(201).json({data:saved});
+    }catch(error){if(client)await client.query('ROLLBACK').catch(()=>{});next(error);}finally{if(client)client.release();}
+  });
+
 
   async function structurePermission(req, res, permission) {
     try {
@@ -92,36 +141,14 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
   router.get('/', requireEquipment('view'), async (req, res, next) => {
     try {
       const params = listParams(req.query);
-      // Canonical structureKind takes precedence over the older registry nodeKind. A legacy
-      // direct child (cls='زیرتجهیز') remains listable only when its immediate equipment parent
-      // is itself a registry root; internal descendants stay out of the flat registry.
+      // Flat registry: only equipment roots; descendants remain in the dossier.
       const internalKinds = "('sub-equipment','subsystem','main-component','sub-component','sub','sys','panel')";
       const effectiveStructureKind = "COALESCE(NULLIF(a.ext->>'structureKind',''),NULLIF(a.ext->>'nodeKind',''),'equipment')";
       const where = [
         `a.type='eq'`,
         `a.deleted_at IS NULL`,
-        `(
-          (
-            ${effectiveStructureKind} NOT IN ${internalKinds}
-            AND NOT EXISTS (
-              SELECT 1 FROM assets structural_parent
-              WHERE structural_parent.id=a.parent
-                AND structural_parent.type='eq'
-                AND structural_parent.deleted_at IS NULL
-            )
-          )
-          OR (
-            a.cls='زیرتجهیز'
-            AND EXISTS (
-              SELECT 1 FROM assets registry_parent
-              WHERE registry_parent.id=a.parent
-                AND registry_parent.type='eq'
-                AND registry_parent.deleted_at IS NULL
-                AND COALESCE(NULLIF(registry_parent.ext->>'structureKind',''),
-                             NULLIF(registry_parent.ext->>'nodeKind',''),'equipment') NOT IN ${internalKinds}
-            )
-          )
-        )`
+        `${effectiveStructureKind} NOT IN ${internalKinds}`,
+        `NOT EXISTS (SELECT 1 FROM assets structural_parent WHERE structural_parent.id=a.parent AND structural_parent.type='eq')`
       ];
       const values = [];
       const add = (sql, value) => {
@@ -182,7 +209,9 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
            WHERE p.asset_id=a.id AND p.status='active' AND p.deleted_at IS NULL
            ORDER BY p.last_run DESC NULLS LAST LIMIT 1
          ) lp ON true
-         WHERE ${where.join(' AND ')} ORDER BY ${params.sort} ${params.direction},a.id
+         WHERE ${where.join(' AND ')} ORDER BY CASE WHEN f.id ~ '^b[1-6]-site$' THEN substring(f.id from 2 for 1)::int WHEN upper(f.code) ~ '^B[1-6]$' THEN substring(f.code from 2 for 1)::int WHEN f.id='bfg-transport' THEN 90 ELSE 99 END, f.name NULLS LAST,f.id NULLS LAST,
+           CASE upper(right(c.code, 6)) WHEN 'CAT-01' THEN 1 WHEN 'CAT-02' THEN 2 WHEN 'CAT-03' THEN 3 WHEN 'CAT-07' THEN 4 WHEN 'CAT-05' THEN 5 WHEN 'CAT-10' THEN 6 WHEN 'CAT-04' THEN 7 WHEN 'CAT-06' THEN 13 WHEN 'CAT-09' THEN 11 WHEN 'CAT-08' THEN 12 ELSE CASE WHEN c.name LIKE '%تأسیسات%' OR c.name LIKE '%تاسیسات%' THEN 8 WHEN c.name LIKE '%تهویه%' THEN 9 WHEN c.name LIKE '%انبار%' THEN 10 WHEN c.name LIKE '%آزمایشگاه%' THEN 11 ELSE 99 END END,c.sort_order NULLS LAST,c.name NULLS LAST,c.id NULLS LAST,
+           ${params.sort} ${params.direction} NULLS LAST,a.code,a.id
          LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
         queryValues
       );
@@ -303,6 +332,20 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
     });
   }
 
+  router.post('/:id/structure/advisor', async (req, res, next) => {
+    try {
+      const rootEquipmentId = await resolveStructureRootId(req, res);
+      if (!rootEquipmentId) return;
+      const data = await adviseStructure({ pool, security, user: req.user, registry: aiRegistry, rootEquipmentId, input: req.body || {} });
+      res.json({ data });
+    } catch (error) {
+      if (['NO_CAPABLE_PROVIDER', 'STRUCTURE_ADVISOR_FAILED', 'STRUCTURE_ADVISOR_RESPONSE_INVALID'].includes(error.code)) {
+        return res.status(error.status).json({ error: error.code });
+      }
+      next(error);
+    }
+  });
+
   router.post('/:id/structure/suggestions', (_req,res) => res.status(410).json({error:'STRUCTURE_REVIEW_REQUIRED'}));
 
   // Mission D4 / Phase 3: critical spare parts of the dossier. Links always reference real
@@ -381,6 +424,43 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
     } catch (error) { next(error); }
   });
 
+  const dossierContext=req=>({pool,security,user:req.user,equipmentId:req.params.id});
+  router.get('/:id/dossier/lifecycle', async (req,res,next)=>{
+    try{res.json({data:await dossier.lifecycle(dossierContext(req))});}catch(error){next(error);}
+  });
+  router.patch('/:id/dossier/lifecycle', async (req,res,next)=>{
+    try{res.json({data:await dossier.lifecycle(dossierContext(req),req.body||{})});}catch(error){next(error);}
+  });
+  router.get('/:id/dossier/documents', async (req,res,next)=>{
+    try{res.json({data:await dossier.listDocuments(dossierContext(req))});}catch(error){next(error);}
+  });
+  router.post('/:id/dossier/documents', async (req,res,next)=>{
+    try{res.status(201).json({data:await dossier.uploadDocument(dossierContext(req),req.body||{})});}catch(error){next(error);}
+  });
+  router.get('/:id/dossier/documents/:documentId/download', async (req,res,next)=>{
+    try{
+      const file=await dossier.downloadDocument(dossierContext(req),req.params.documentId);
+      const encoded=encodeURIComponent(file.original_name).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16).toUpperCase());
+      res.setHeader('Content-Disposition',`attachment; filename="dossier-document"; filename*=UTF-8''${encoded}`);
+      res.setHeader('Content-Type',file.media_type);
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.setHeader('Cache-Control','private, no-store');
+      res.send(file.body);
+    }catch(error){next(error);}
+  });
+  router.get('/:id/dossier/records/:kind', async (req,res,next)=>{
+    try{res.json({data:await dossier.listRecords(dossierContext(req),req.params.kind)});}catch(error){next(error);}
+  });
+  router.post('/:id/dossier/records/:kind', async (req,res,next)=>{
+    try{res.status(201).json({data:await dossier.saveRecord(dossierContext(req),req.params.kind,req.body||{})});}catch(error){next(error);}
+  });
+  router.post('/:id/dossier/records/measurement/:recordId/request', async (req,res,next)=>{
+    try{res.json({data:await dossier.requestFromMeasurement(dossierContext(req),req.params.recordId)});}catch(error){next(error);}
+  });
+  router.patch('/:id/dossier/records/:kind/:recordId', async (req,res,next)=>{
+    try{res.json({data:await dossier.saveRecord(dossierContext(req),req.params.kind,req.body||{},req.params.recordId)});}catch(error){next(error);}
+  });
+
   router.get('/:id', async (req, res, next) => {
     try {
       const { rows } = await pool.query(
@@ -393,15 +473,16 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
           (SELECT count(*)::int FROM work_orders w WHERE w.asset_id=a.id AND w.deleted_at IS NULL
             AND w.status NOT IN('closed','cancel','done','completed')) open_wo,
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
-            'id',pm.id,'title',pm.title,'interval_days',pm.interval_days,'last_run',pm.last_run,
-            'status',pm.status,'checklist',pm.checklist,'code',COALESCE(pm.ext->>'code',pm.source_ref),
-            'owner_role',COALESCE(pm.ext->>'ownerRole',pm.spec),'consumable',pm.ext->>'consumable',
-            'row_version',pm.row_version
+            'id',pm.id,'title',pm.title,'interval_days',pm.interval_days,'last_run',COALESCE(pm.last_completed_at,pm.last_run),
+            'status',pm.status,'checklist',pm.checklist,'code',COALESCE(pm.code,pm.ext->>'code',pm.source_ref),
+            'owner_role',COALESCE(pm.ext->>'ownerRole',pm.spec),'owner_name',(SELECT name FROM users WHERE id=pm.owner),
+            'next_due_at',COALESCE(pm.next_due_at,pm.first_due_at),'consumable',pm.ext->>'consumable',
+            'safety_requirements',pm.safety_requirements,'loto_required',pm.loto_required,'row_version',pm.row_version
           ) ORDER BY pm.title) FROM pm_plans pm WHERE pm.asset_id=a.id AND pm.deleted_at IS NULL),'[]'::jsonb) pm_plans,
           COALESCE((SELECT jsonb_agg(to_jsonb(w) ORDER BY w.created_at DESC) FROM work_orders w
             WHERE w.asset_id=a.id AND w.deleted_at IS NULL),'[]'::jsonb) work_orders,
-          COALESCE((SELECT jsonb_agg(to_jsonb(w) ORDER BY w.created_at DESC) FROM work_orders w
-            WHERE w.asset_id=a.id AND w.deleted_at IS NULL AND w.status IN('closed','done','completed')),'[]'::jsonb) maintenance_history,
+          COALESCE((SELECT jsonb_agg(to_jsonb(w)||jsonb_build_object('technician_name',technician.name) ORDER BY w.created_at DESC) FROM work_orders w
+            LEFT JOIN users technician ON technician.id=w.assignee WHERE w.asset_id=a.id AND w.deleted_at IS NULL AND w.status IN('closed','done','completed')),'[]'::jsonb) maintenance_history,
           COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.created_at DESC) FROM requests r
             WHERE r.asset_id=a.id AND r.deleted_at IS NULL),'[]'::jsonb) requests,
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -414,15 +495,16 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
           COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'id',n.id,'code',n.code,'name',n.name,'period_days',n.period_days,
             'last_cal',n.last_cal,'type',n.type,'cls',n.cls
-          ) ORDER BY n.name) FROM instruments n WHERE n.asset_id=a.id),'[]'::jsonb) calibration_instruments,
+          ) ORDER BY n.name) FROM instruments n WHERE n.asset_id IN (WITH RECURSIVE instrument_tree(id,depth,seen) AS (SELECT a.id,0,ARRAY[a.id]::text[] UNION ALL SELECT child.id,t.depth+1,t.seen||child.id FROM assets child JOIN instrument_tree t ON child.parent=t.id WHERE child.deleted_at IS NULL AND child.type='eq' AND t.depth<3 AND NOT child.id=ANY(t.seen)) SELECT id FROM instrument_tree)),'[]'::jsonb) calibration_instruments,
           COALESCE((SELECT jsonb_agg(to_jsonb(failure) ORDER BY failure.occurred_at DESC)
             FROM failures failure WHERE failure.equipment_id=a.id AND failure.deleted_at IS NULL),'[]'::jsonb) failures,
           COALESCE((SELECT jsonb_agg(
-            to_jsonb(execution)||jsonb_build_object('template_title',template.title,'answers',
+            to_jsonb(execution)||jsonb_build_object('template_title',template.title,'technician_name',technician.name,'answers',
               COALESCE((SELECT jsonb_agg(to_jsonb(answer) ORDER BY answer.item_key)
                 FROM checklist_results answer WHERE answer.execution_id=execution.id),'[]'::jsonb))
             ORDER BY execution.started_at DESC)
             FROM checklist_executions execution LEFT JOIN checklist_templates template ON template.id=execution.template_id
+            LEFT JOIN users technician ON technician.id=execution.started_by
             WHERE execution.equipment_id=a.id),'[]'::jsonb) checklist_executions,
           (WITH RECURSIVE ancestry AS (
              SELECT a.id,a.parent,a.code,a.name,a.type,a.ext,0 AS depth
@@ -459,27 +541,24 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
       if (!rows[0]) return res.sendStatus(404);
       const data = rows[0];
       data.risks = data.ext?.risks || [];
-      data.consumed_parts = [];
-      data.cost_entries = [];
+      const [canSeeParts,canSeeCosts]=await Promise.all(['inventory.view','cost.view'].map(permission=>
+        structure.hasPermission({pool,security,user:req.user,permission})));
+      const [parts,costs]=await Promise.all([
+        canSeeParts?pool.query(`SELECT w.id AS wo_id,w.no AS wo_no,i.id AS item_id,i.code AS item_code,i.name AS item_name,i.unit,
+          (l.qty-COALESCE(reversed.qty,0))::float8 AS qty,l.created_at AS at,${canSeeCosts?'l.unit_cost':'NULL'} AS unit_price
+          FROM inventory_ledger l JOIN items i ON i.id=l.item_id JOIN work_orders w ON w.id=l.work_order_id
+          LEFT JOIN LATERAL (SELECT SUM(r.qty) AS qty FROM inventory_ledger r WHERE r.reverses_entry_id=l.id AND r.movement='return') reversed ON true
+          WHERE l.equipment_id=$1 AND l.movement='consume' AND l.qty>COALESCE(reversed.qty,0) ORDER BY l.created_at DESC`,[data.id]):{rows:[]},
+        canSeeCosts?pool.query(`SELECT w.id AS wo_id,w.no AS wo_no,c.created_at AS at,c.kind,w.type AS work_type,c.description,(c.description LIKE 'DEMO-B1P01:%') AS demo,
+          (CASE c.direction WHEN 'credit' THEN -c.amount ELSE c.amount END)::float8 AS amount
+          FROM work_order_costs c JOIN work_orders w ON w.id=c.work_order_id
+          WHERE COALESCE(c.equipment_id,w.asset_id)=$1 AND c.voided_at IS NULL ORDER BY c.created_at DESC`,[data.id]):{rows:[]}
+      ]);
+      data.consumed_parts=parts.rows;
+      data.cost_entries=costs.rows;
       data.downtimes = [];
       for (const workOrder of data.work_orders || []) {
-        const at = workOrder.times?.end || workOrder.created_at || null;
-        for (const part of workOrder.parts || []) {
-          const item = (data.spare_parts || []).find(row => row.id === (part.itemId || part.item_id));
-          data.consumed_parts.push({
-            wo_id: workOrder.id, wo_no: workOrder.no, item_id: item?.id || part.itemId,
-            item_code: item?.code || '', item_name: item?.name || 'قطعه ثبت‌شده',
-            qty: Number(part.qty) || 0, unit: item?.unit || '', unit_price: item?.price ?? null, at
-          });
-        }
-        const values = Object.values(workOrder.costs || {}).map(Number).filter(Number.isFinite);
-        let amount = values.length ? values.reduce((sum, value) => sum + value, 0) : null;
-        for (const part of workOrder.parts || []) {
-          const item = (data.spare_parts || []).find(row => row.id === (part.itemId || part.item_id));
-          if (item && Number.isFinite(Number(item.price))) amount = (amount || 0) + (Number(part.qty) || 0) * Number(item.price);
-        }
-        if (amount !== null) data.cost_entries.push({ wo_id: workOrder.id, wo_no: workOrder.no, at, amount });
-        const duration = Number(workOrder.times?.durationHours);
+        const duration = workOrder.times?.durationHours == null ? null : Number(workOrder.times.durationHours);
         if (Number.isFinite(duration)) data.downtimes.push({
           wo_id: workOrder.id, wo_no: workOrder.no, start: workOrder.times?.start || null,
           end: workOrder.times?.end || null, hours: duration, reason: workOrder.descr || ''
@@ -520,6 +599,7 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      if (internalNode && body.addCriticalSpare === true) await spares.lockRoot(client, body.rootEquipmentId || body.equipmentId);
       const row = internalNode
         ? await structure.createStructureNode({
           client, pool, security, user: req.user,
@@ -528,6 +608,9 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
         })
         : await createEquipment(client, req.user, body);
       const idempotentReplay=internalNode&&row&&row.idempotentReplay===true;
+      if (internalNode && body.addCriticalSpare === true && !idempotentReplay) {
+        await spares.markStructureSpareCritical({ client, pool, security, user: req.user, equipmentId: row.rootEquipmentId, node: row });
+      }
       const responseData=idempotentReplay?Object.fromEntries(Object.entries(row).filter(([key])=>key!=='idempotentReplay')):row;
       await client.query('COMMIT');
       if (!internalNode) emit({ action: 'create', id: row.id });
@@ -556,9 +639,13 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        if (internalNode && body.addCriticalSpare === true) await spares.lockRoot(client, body.rootEquipmentId);
         const row = internalNode
           ? await structure.updateStructureNode({ client, pool, security, user: req.user, id: req.params.id, input: body })
           : await completeEquipment(client, req.user, req.params.id, body, rowVersion);
+        if (internalNode && body.addCriticalSpare === true) {
+          await spares.markStructureSpareCritical({ client, pool, security, user: req.user, equipmentId: row.rootEquipmentId, node: row });
+        }
         await client.query('COMMIT');
         if (!internalNode) emit({ action: 'edit', id: req.params.id });
         res.json({ data: row, committed: true });

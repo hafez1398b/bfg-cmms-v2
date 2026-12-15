@@ -19,11 +19,9 @@
     add('status','وضعیت بهره‌برداری',statusScore,24,`وضعیت ثبت‌شده: ${asset.status||'نامشخص'}`);
 
     const plans=(db.pms||[]).filter(p=>p.assetId===asset.id&&!p.deleted);
-    if(plans.length){
-      let onTime=0;
-      for(const plan of plans){const last=date(plan.last||plan.lastRun),interval=Number(plan.interval||plan.intervalDays);if(last&&interval>0&&Date.now()<=last.getTime()+interval*864e5)onTime++;}
-      add('pm','انطباق PM',100*onTime/plans.length,27,`${onTime} از ${plans.length} برنامه در محدوده سررسید`);
-    }
+    const scheduled=plans.filter(p=>p.status==='active'&&['due','overdue','upcoming','not_due'].includes(p.dueStatus));
+    // Due status is not execution compliance. Do not mix it into a health score.
+
 
     const orders=(db.wos||[]).filter(w=>w.assetId===asset.id),open=orders.filter(w=>!['closed','done','completed','cancel'].includes(w.status));
     if(orders.length)add('backlog','بار دستورکار باز',100-Math.min(100,open.length*18+open.filter(w=>w.priority==='critical').length*25),20,`${open.length} دستورکار باز از ${orders.length} سابقه`);
@@ -58,7 +56,8 @@
   function inventory(){const items=database().items||[],low=items.filter(i=>Number(i.stock)<Number(i.min??i.minStock??0)),near=items.filter(i=>{const min=Number(i.min??i.minStock??0);return Number(i.stock)>=min&&Number(i.stock)<=min*1.3;});return{score:items.length?Math.round(100*(items.length-low.length-near.length*.4)/items.length):null,total:items.length,low:low.length,near:near.length,alerts:low.slice(0,3).map(i=>`${i.name}: موجودی ${i.stock} / حداقل ${i.min??i.minStock}`)};}
   function workOrders(){const all=database().wos||[],open=all.filter(w=>!['closed','done','completed','cancel'].includes(w.status)),critical=open.filter(w=>w.priority==='critical'),unassigned=open.filter(w=>!w.assignee),aged=open.filter(w=>(ageDays(w.createdAt||w.created_at)??0)>7);return{score:all.length?Math.round(clamp(100-critical.length*15-unassigned.length*5-aged.length*8)):null,total:all.length,open:open.length,critical:critical.length,unassigned:unassigned.length,aged:aged.length,alerts:[critical.length&&`${critical.length} دستورکار بحرانی باز`,unassigned.length&&`${unassigned.length} دستورکار بدون مسئول`,aged.length&&`${aged.length} دستورکار باز بیش از ۷ روز`].filter(Boolean)};}
   function requests(){const all=database().requests||[],pending=all.filter(r=>['new','review'].includes(r.status)),critical=pending.filter(r=>r.urgency==='critical'),aged=pending.filter(r=>(ageDays(r.createdAt||r.created_at)??0)>3),converted=all.filter(r=>r.status==='wo'||r.woId).length;return{score:all.length?Math.round(clamp(100-critical.length*18-aged.length*10)):null,total:all.length,pending:pending.length,critical:critical.length,aged:aged.length,converted,alerts:[critical.length&&`${critical.length} درخواست اضطراری در انتظار`,aged.length&&`${aged.length} درخواست با عمر بیش از ۳ روز`].filter(Boolean)};}
-  function preventive(){const plans=database().pms||[],now=Date.now(),overdue=plans.filter(plan=>{const last=date(plan.last||plan.lastRun),interval=Number(plan.interval||plan.intervalDays);return last&&interval>0&&last.getTime()+interval*864e5<now;});return{score:plans.length?Math.round(100*(plans.length-overdue.length)/plans.length):null,total:plans.length,overdue:overdue.length,alerts:overdue.slice(0,3).map(plan=>`${plan.title}: سررسید گذشته`)};}
+  function preventive(){const plans=(database().pms||[]).filter(p=>p.status==='active'&&!p.deletedAt&&!p.deleted);const overdue=plans.filter(p=>p.dueStatus==='overdue');const unknown=plans.filter(p=>!p.dueStatus||['unknown','insufficient_data','unavailable'].includes(p.dueStatus));return{score:null,total:plans.length,overdue:overdue.length,unknown:unknown.length,alerts:overdue.slice(0,3).map(plan=>`${plan.title}: سررسید گذشته`)};}
+
   function overall(){const eq=equipmentPortfolio(),inv=inventory(),wo=workOrders(),pm=preventive(),scores=[eq.score,inv.score,wo.score,pm.score].filter(Number.isFinite);return{score:scores.length?Math.round(scores.reduce((a,b)=>a+b,0)/scores.length):null,equipment:eq,inventory:inv,workOrders:wo,pm};}
 
   function scoreBadge(score){if(score==null)return'<span class="badge b-gray">N/A — داده ناکافی</span>';const cls=score>=80?'b-green':score>=60?'b-blue':score>=40?'b-orange':'b-red';return`<span class="badge ${cls}">${fmt(score)} از ۱۰۰</span>`;}
@@ -69,7 +68,7 @@
     if(domain==='inventory'){result=inventory();title='سلامت هوشمند انبار';metrics=[['کل اقلام',fmt(result.total)],['زیر نقطه سفارش',fmt(result.low)],['نزدیک حداقل',fmt(result.near)]];}
     if(domain==='wos'){result=workOrders();title='سلامت گردش دستورکار';metrics=[['باز',fmt(result.open)],['بحرانی',fmt(result.critical)],['بدون مسئول',fmt(result.unassigned)],['بیش از ۷ روز',fmt(result.aged)]];}
     if(domain==='requests'){result=requests();title='سلامت درخواست‌های تعمیر';metrics=[['در انتظار',fmt(result.pending)],['اضطراری',fmt(result.critical)],['تبدیل‌شده به WO',fmt(result.converted)],['بیش از ۳ روز',fmt(result.aged)]];}
-    if(domain==='pm'){result=preventive();title='سلامت برنامه PM';metrics=[['برنامه فعال',fmt(result.total)],['سررسیدگذشته',fmt(result.overdue)],['انطباق',result.score==null?'N/A':`٪${fmt(result.score)}`]];}
+    if(domain==='pm'){result=preventive();title='سلامت برنامه PM';metrics=[['برنامه فعال',fmt(result.total)],['سررسیدگذشته',fmt(result.overdue)],['انطباق اجرا','از گزارش نوبت‌های PM']];}
     if(domain==='kpi'){result=overall();title='کنترل یکپارچه شاخص‌ها';metrics=[['تجهیزات',result.equipment.score??'N/A'],['انبار',result.inventory.score??'N/A'],['دستورکار',result.workOrders.score??'N/A'],['PM',result.pm.score??'N/A']];}
     if(!result)return'';
     const alerts=result.alerts||[];

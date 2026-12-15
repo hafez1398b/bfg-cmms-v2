@@ -58,6 +58,18 @@ function createUserRouter({
     }
   });
 
+  router.get('/personnel', async (req,res) => {
+    try {
+      if (!['admin','mgr'].includes(req.user?.role)) return res.status(403).json({error:'PERMISSION_DENIED'});
+      const { rows } = await pool.query(`SELECT id,name,role,unit,active,hr->>'personnelCode' AS "personnelCode",
+        hr->>'specialty' AS specialty,hr->>'workDomain' AS "workDomain",hr->>'workforceType' AS "workforceType"
+        FROM users WHERE active=true ORDER BY name`);
+      res.json({ data:rows, source:'postgresql' });
+    } catch (_) {
+      res.status(500).json({ error:'USER_PERSONNEL_FAILED' });
+    }
+  });
+
   router.post('/', async (req, res) => {
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const role = text(body.role, 32);

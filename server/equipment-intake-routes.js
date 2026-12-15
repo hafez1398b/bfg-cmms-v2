@@ -69,7 +69,11 @@ function createEquipmentIntakeRouter({ pool, registry }) {
   router.post('/files', async (req, res) => {
     try {
       const buffer = await readBody(req, MAX_BYTES);
-      const file = validateImportFile({ name: req.get('x-file-name') || '', buffer });
+      let name = req.get('x-file-name') || '';
+      if (req.get('x-file-name-encoding') === 'uri-utf8') {
+        try { name = decodeURIComponent(name); } catch (_) { return res.status(422).json({error:'FILE_NAME_REJECTED'}); }
+      }
+      const file = validateImportFile({ name, buffer });
       const caption = String(req.query.caption || '').trim().slice(0, 4000);
       res.status(201).json({ data: await intake.prepareIntake({
         pool,
