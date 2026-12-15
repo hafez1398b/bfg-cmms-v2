@@ -99,6 +99,10 @@ function harnessPool(options = {}) {
       return { rows: spareRows(values[0], values[1] === true, single ? values[2] : undefined, single ? values[3] : undefined) };
     }
     // buildSparesContext queries
+    if (text === 'SELECT ext FROM assets WHERE id=$1 AND deleted_at IS NULL') {
+      const row = assets.get(values[0]);
+      return { rows: row && !row.deleted_at ? [{ ext: row.ext }] : [] };
+    }
     if (/SELECT id,code,name,ext FROM assets WHERE id=ANY\(\$1::text\[\]\) AND deleted_at IS NULL/.test(text)) {
       return { rows: values[0].map(id => assets.get(id)).filter(Boolean) };
     }
