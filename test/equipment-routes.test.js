@@ -101,7 +101,8 @@ test('list route uses bounded pagination parameters and reports PostgreSQL sourc
     assert.equal(body.pagination.limit, 200);
     assert.equal(body.pagination.page, 2);
     assert.deepEqual(calls[1].values.slice(-2), [200, 200]);
-    assert.match(calls[1].sql, /ORDER BY a\.sort_order DESC/);
+    assert.match(calls[1].sql, /ORDER BY CASE WHEN f\.id/);
+    assert.match(calls[1].sql, /a\.sort_order DESC NULLS LAST,a\.code,a\.id/);
     assert.match(calls[0].sql, /COALESCE\(c\.factory_asset_id,ancestry_factory\.id\)=\$2/);
   });
 });
