@@ -187,9 +187,10 @@ test('D4 UI: the spares tab loads by real equipment id and renders ledger stock,
   assert.match(html, /RC-2/);
   assert.match(html, /2026-10-15/);
   // Legacy ext.keyParts stays a descriptive text section, not inventory.
-  assert.match(html, /قطعات کلیدیِ متنی در پرونده قدیمی/);
+  assert.match(html, /قطعات مستند شناسنامه و تطبیق انبار/);
   assert.match(html, /تسمه \(SP-2\)/);
-  assert.match(html, /قلم انبار یا موجودی محسوب نمی‌شود/);
+  assert.match(html, /مشخصات سند، پیشنهاد اتصال و موجودی واقعی جدا هستند/);
+  assert.match(html, /اتصال فقط با تأیید شما انجام می‌شود/);
 });
 
 test('D4 UI: no shortage badge when stock covers the need or facts are missing', async () => {
