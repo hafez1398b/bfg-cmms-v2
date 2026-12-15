@@ -6,7 +6,8 @@ const {coded}=require('./equipment-service');
 const domainPermission={
   equipment:'equipment.view',history:'work_order.view',work:'work_order.view',
   pm:'pm.view',costs:'cost.view',requests:'request.view',documents:'equipment.view',
-  calibration:'equipment.view',inventory:'inventory.view',planning:'equipment.view',dashboard:'equipment.view'
+  calibration:'calibration.view',inventory:'inventory.view',planning:'equipment.view',dashboard:'equipment.view',
+  projects:'projects.view',personnel:'users.view',tools:'tools.view',permits:'permits.view'
 };
 const digits='۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩';
 function normalize(value){
@@ -18,6 +19,13 @@ function numberOf(value){
   return match?Number(match[1]):null;
 }
 const SUPPORTED=[1,2,3,4,5,6];
+const viewModules={equipment:['equipment'],history:['work_orders'],work:['work_orders'],pm:['pm'],costs:['inventory','work_orders'],requests:['requests'],documents:['equipment'],calibration:['equipment'],inventory:['inventory','equipment'],planning:['work_orders','pm'],projects:['equipment'],personnel:['equipment'],tools:['equipment'],permits:['work_orders']};
+const adminViews=new Set(['projects','personnel','tools','permits']);
+function parseFactory(value){
+  if(value==null||value==='')return null;
+  if((typeof value!=='string'&&typeof value!=='number')||!(/^[1-6]$/).test(String(value)))throw coded(422,'FACTORY_INVALID');
+  return Number(value);
+}
 const clean=value=>normalize(value).replace(/[^\p{L}\p{N}]/gu,'');
 function intent(question){
   const text=normalize(question);
@@ -45,7 +53,7 @@ function intent(question){
 }
 
 const SCOPE=`WITH RECURSIVE lineage(id,parent,depth,path) AS (
-  SELECT id,parent,0,ARRAY[id] FROM assets WHERE id=$1 AND deleted_at IS NULL
+  SELECT id,parent,0,ARRAY[id] FROM assets WHERE id=ANY($1::text[]) AND deleted_at IS NULL
   UNION ALL
   SELECT child.id,child.parent,l.depth+1,l.path||child.id
   FROM lineage l JOIN assets child ON child.parent=l.id
@@ -54,7 +62,7 @@ const SCOPE=`WITH RECURSIVE lineage(id,parent,depth,path) AS (
   SELECT a.*,c.name category_name
   FROM assets a LEFT JOIN asset_categories c ON c.id=a.category_id
   WHERE a.deleted_at IS NULL AND a.type='eq'
-    AND ($1::text IS NULL OR c.factory_asset_id=$1 OR (c.factory_asset_id IS NULL AND a.id IN(SELECT id FROM lineage)))
+    AND ($1::text[] IS NULL OR c.factory_asset_id=ANY($1) OR (c.factory_asset_id IS NULL AND a.id IN(SELECT id FROM lineage)))
     AND ($2::boolean OR EXISTS(
       SELECT 1 FROM user_scopes s WHERE s.user_id=$3 AND
       (s.scope_type='company' OR s.scope_type='equipment' AND s.scope_id=a.id
@@ -73,10 +81,10 @@ const SCOPE=`WITH RECURSIVE lineage(id,parent,depth,path) AS (
     NOT IN ('sub-equipment','subsystem','main-component','sub-component','sub','sys','panel')
     AND NOT EXISTS (SELECT 1 FROM assets p WHERE p.id=a.parent AND p.type='eq' AND p.deleted_at IS NULL)
 ), parts(root_id,id,name,code,depth,path) AS (
-  SELECT a.id,p.id,p.name,p.code,1,ARRAY[a.id,p.id] FROM roots a JOIN assets p ON p.parent=a.id
+  SELECT a.id,p.id,p.name,p.code,1,ARRAY[a.id,p.id] FROM roots a JOIN eligible p ON p.parent=a.id
   WHERE p.type='eq' AND p.deleted_at IS NULL
-  UNION ALL SELECT parts.root_id,p.id,p.name,p.code,parts.depth+1,parts.path||p.id FROM parts JOIN assets p ON p.parent=parts.id
-  WHERE p.type='eq' AND p.deleted_at IS NULL AND parts.depth<3 AND NOT p.id=ANY(parts.path)
+  UNION ALL SELECT parts.root_id,p.id,p.name,p.code,parts.depth+1,parts.path||p.id FROM parts JOIN eligible p ON p.parent=parts.id
+  WHERE p.type='eq' AND p.deleted_at IS NULL AND parts.depth<40 AND NOT p.id=ANY(parts.path)
 ), matched_parts AS (
   SELECT DISTINCT parts.root_id,parts.id,parts.name,parts.code FROM parts,unnest($5::text[]) word
   WHERE regexp_replace(translate(lower(concat_ws(' ',parts.name,parts.code)),'يىك','ییک'),'[[:space:]‌_-]','','g') ILIKE '%'||word||'%'
@@ -90,6 +98,21 @@ const SCOPE=`WITH RECURSIVE lineage(id,parent,depth,path) AS (
 )`;
 
 const statements={
+  projects:`SELECT p.id,p.code,p.title,p.status AS detail,p.from_at::text AS at,NULL::text AS equipment,'readonly' AS action
+    FROM projects p WHERE EXISTS(SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.assets)='array' THEN p.assets ELSE '[]'::jsonb END) j(asset_id) JOIN eligible a ON a.id=j.asset_id)
+    ORDER BY p.from_at DESC NULLS LAST,p.id`,
+  personnel:`SELECT u.id,NULL::text AS code,u.name AS title,u.unit AS detail,NULL::text AS at,NULL::text AS equipment,'readonly' AS action
+    FROM users u WHERE u.active=true AND (EXISTS(SELECT 1 FROM user_scopes s WHERE s.user_id=u.id AND
+     ((s.scope_type='factory' AND s.scope_id=ANY($1::text[])) OR (s.scope_type='equipment' AND EXISTS(SELECT 1 FROM eligible a WHERE a.id=s.scope_id))))
+     OR EXISTS(SELECT 1 FROM work_orders w JOIN eligible a ON a.id=w.asset_id WHERE w.assignee=u.id AND w.deleted_at IS NULL)
+     OR EXISTS(SELECT 1 FROM pm_plans p JOIN eligible a ON a.id=p.asset_id WHERE p.owner=u.id AND p.deleted_at IS NULL))
+    ORDER BY u.name,u.id`,
+  tools:`SELECT t.id,t.code,t.name AS title,t.status AS detail,NULL::text AS at,NULL::text AS equipment,'readonly' AS action
+    FROM tools t WHERE EXISTS(SELECT 1 FROM assets a WHERE a.id=ANY($1::text[]) AND t.factory IN(a.id,a.code,a.name))
+    ORDER BY t.name,t.id`,
+  permits:`SELECT p.id,p.no AS code,p.type AS title,p.status AS detail,p.from_at::text AS at,a.name AS equipment,'readonly' AS action
+    FROM permits p JOIN work_orders w ON w.id=p.wo_id AND w.deleted_at IS NULL JOIN eligible a ON a.id=w.asset_id
+    ORDER BY p.from_at DESC NULLS LAST,p.id`,
   equipment:`SELECT a.id,a.code,a.name AS title,a.category_name AS detail,NULL::text AS equipment_id,NULL::text AS equipment,'equipment' AS action FROM matched_roots a
     UNION ALL SELECT p.id,p.code,p.name,'جزء تجهیز',a.id,a.name,'structure' FROM matched_parts p JOIN matched_roots a ON a.id=p.root_id ORDER BY title,id`,
   history:`SELECT w.id,w.no AS code,w.descr AS title,w.type AS detail,w.times->>'end' AS at,a.name AS equipment,'work' AS action
@@ -141,7 +164,7 @@ async function factories(pool,user){
   });
 }
 
-function createFactoryExplorer({pool,security,authenticateToken}){
+function createFactoryExplorer({pool,security,authenticateToken,moduleService}){
   const router=express.Router();
   router.use(authenticateToken);
   const send=handler=>async(req,res,next)=>{
@@ -151,8 +174,12 @@ function createFactoryExplorer({pool,security,authenticateToken}){
     const slots=await factories(pool,user);
     const factory=slots.find(slot=>slot.number===filter.factoryNo);
     if(filter.factoryNo&&!factory?.id)return {factory,sections:[],unavailable:true};
-    const values=[factory?.id||null,user.role==='admin',user.id,filter.category||null,filter.terms.map(clean),filter.orderType||null];
+    const factoryIds=factory?.id?[factory.id]:(filter.sixFactories?slots.filter(s=>s.id).map(s=>s.id):null);
+    const values=[factoryIds,user.role==='admin',user.id,filter.category||null,filter.terms.map(clean),filter.orderType||null];
     const sections=await Promise.all(views.map(async view=>{
+      if(adminViews.has(view)&&user.role!=='admin')return {view,denied:true,rows:[]};
+      if(!moduleService)return {view,denied:true,rows:[]};
+      for(const moduleId of viewModules[view]||[])if(!await moduleService.isEnabled(pool,moduleId))return {view,denied:true,rows:[]};
       if(!await security.hasPermission(user,domainPermission[view])
         || view==='planning'&&(!await security.hasPermission(user,'work_order.view')||!await security.hasPermission(user,'pm.view')))return {view,denied:true,rows:[]};
       const params=statements[view].includes('$6')?values:values.slice(0,5);
@@ -160,7 +187,7 @@ function createFactoryExplorer({pool,security,authenticateToken}){
       const {rows}=await pool.query(SCOPE+` SELECT result.*,count(*) OVER()::int AS total FROM (${statements[view]}) result
         WHERE ($${params.length+1}::text IS NULL OR strpos(lower(concat_ws(' ',result.code,result.title,result.equipment)),lower($${params.length+1}))>0)
           AND ($${params.length+2}::text IS NULL OR COALESCE(to_jsonb(result)->>'status',result.detail)=$${params.length+2})
-        LIMIT 50 OFFSET $${params.length+3}`,[...params,q,state,row]);
+        ORDER BY result.title NULLS LAST,result.id LIMIT 50 OFFSET ${params.length+3}`,[...params,q,state,row]);
       const total=rows[0]?.total||0;
       return {view,total,offset,rows:rows.map(({total,...row})=>row)};
     }));
@@ -170,14 +197,13 @@ function createFactoryExplorer({pool,security,authenticateToken}){
         WHERE category_name IS NOT NULL ORDER BY category_name`,[...values.slice(0,3),null,[]]);
       categories=result.rows.map(row=>row.category_name);
     }
-    return {factory,sections,categories};
+    return {factory,sections,categories,coverage:slots.filter(s=>s.id).length};
   }
   router.get('/factories',security.authorize('equipment.view'),send(req=>factories(pool,req.user)));
   router.get('/records',security.authorize('equipment.view'),send(async req=>{
     const view=String(req.query.view||'equipment');
     if(!Object.hasOwn(statements,view)&&view!=='dashboard')throw coded(422,'FACTORY_VIEW_INVALID');
-    const factoryNo=Number(req.query.factoryNo)||null;
-    if(factoryNo&&!SUPPORTED.includes(factoryNo))throw coded(422,'FACTORY_INVALID');
+    const factoryNo=parseFactory(req.query.factoryNo);
     const offset=Number(req.query.offset)||0;
     if(!Number.isInteger(offset)||offset<0||offset>100000)throw coded(422,'FACTORY_PAGE_INVALID');
     const q=String(req.query.q||'').trim();
@@ -187,7 +213,7 @@ function createFactoryExplorer({pool,security,authenticateToken}){
     if(q.length>150||category.length>120||state.length>32||orderType&&!['PM','EM','CM','BD'].includes(orderType)){
       throw coded(422,'FACTORY_FILTER_INVALID');
     }
-    const filter={factoryNo,terms:[],category:clean(category)||null,orderType:orderType||null,q,state,withCategories:view!=='dashboard'};
+    const filter={factoryNo,terms:[],category:clean(category)||null,orderType:orderType||null,q,state,withCategories:view!=='dashboard',sixFactories:view==='dashboard'||adminViews.has(view)};
     return records(req.user,filter,view==='dashboard'?['equipment','pm','work','requests','costs']: [view],offset);
   }));
   router.post('/ask',security.authorize('equipment.view'),security.authorize('ai.use'),send(async req=>{
@@ -195,8 +221,7 @@ function createFactoryExplorer({pool,security,authenticateToken}){
     if(typeof text!=='string'||text.length>1500)throw coded(422,'SELENE_QUERY_INVALID');
     const requested=intent(text);
     if(!requested)return {handled:false};
-    const selected=Number(req.body.factoryNo)||null;
-    if(selected&&!SUPPORTED.includes(selected))throw coded(422,'FACTORY_INVALID');
+    const selected=parseFactory(req.body.factoryNo);
     const offset=Number(req.body.offset)||0;
     if(!Number.isInteger(offset)||offset<0||offset>100000)throw coded(422,'FACTORY_PAGE_INVALID');
     const filter={...requested,factoryNo:requested.factoryNo||selected};
@@ -210,4 +235,4 @@ function createFactoryExplorer({pool,security,authenticateToken}){
   return router;
 }
 
-module.exports={createFactoryExplorer,intent,numberOf};
+module.exports={createFactoryExplorer,intent,numberOf,parseFactory};
