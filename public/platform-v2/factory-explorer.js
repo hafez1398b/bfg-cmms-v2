@@ -2,10 +2,13 @@
   'use strict';
   const root=window;
   const names={dash:'dashboard',equipment:'equipment',requests:'requests',wos:'work',pm:'pm',
-    plan:'planning',costs:'costs',docs:'documents',cal:'calibration'};
+    plan:'planning',costs:'costs',docs:'documents',cal:'calibration',projects:'projects',users:'personnel',tools:'tools',ptw:'permits'};
   const titles={dashboard:'داشبورد کارخانه',equipment:'تجهیزات و اجزای مرتبط',requests:'درخواست‌های کار',
     work:'دستورکارها',history:'سوابق دستورکارهای تکمیل‌شده',pm:'برنامه‌های نگهداری',
-    planning:'برنامه‌ریزی کارخانه',inventory:'قطعات یدکی مرتبط با تجهیزات',costs:'هزینه‌های دستورکار',documents:'اسناد تجهیزات',calibration:'کالیبراسیون و بازرسی'};
+    planning:'برنامه‌ریزی کارخانه',inventory:'قطعات یدکی مرتبط با تجهیزات',costs:'هزینه‌های دستورکار',documents:'اسناد تجهیزات',calibration:'کالیبراسیون و بازرسی',projects:'پروژه‌های دارای پیوند تجهیز',personnel:'پرسنل دارای ارتباط ثبت‌شده با کارخانه',tools:'ابزارهای دارای انتساب قطعی',permits:'مجوزهای کار مرتبط'};
+  const readOnlyViews=new Set(['projects','personnel','tools','permits']);
+  const unresolvedPages=new Map([['contracts','قراردادها'],['hr','تقویم و مرخصی'],['reports','گزارش‌ساز'],['audit','ردپای ممیزی']]);
+  const systemPages=new Set(['profile','chat','modules']);
   const states={open:'باز',assigned:'تخصیص‌یافته',seen:'مشاهده‌شده',doing:'در حال انجام',hold:'متوقف موقت',done:'انجام‌شده',closed:'بسته',cancel:'لغوشده'};
   const number=new Intl.NumberFormat('fa-IR');
   const date=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',dateStyle:'medium'});
@@ -34,9 +37,8 @@
       nav.append(control);
     }
     if(activePage==='inv')nav.append(node('small','انبار مرکزی مشترک — مستقل از انتخاب کارخانه'));
-    else if(selected&&activePage&&!['selene','kpi'].includes(activePage)&&!Object.hasOwn(names,activePage)){
-      nav.append(node('small','این صفحه نمای سراسری دارد'));
-    }
+    else if(selected&&systemPages.has(activePage))nav.append(node('small','تنظیمات یا ارتباطات سراسری سامانه؛ خارج از شاخص کارخانه'));
+    else if(selected&&unresolvedPages.has(activePage))nav.append(node('small','انتساب کارخانه‌ای هنوز احراز نشده است'));
   }
   function syncUser(){
     const user=root.BFGBackend?.user;
@@ -93,7 +95,7 @@
         if(hasCost)fields.push(number.format(row.amount)+(row.demo?' · آزمایشی':''));
         fields.forEach(value=>tr.append(node('td',value??'—')));
         const action=node('td');
-        action.append(button('بازکردن',()=>openRecord(row)));
+        if(row.action==='readonly')action.textContent='نمای خواندنی';else action.append(button('بازکردن',()=>openRecord(row)));
         tr.append(action);body.append(tr);
       }
       const scrolling=node('div',null,'factory-result-scroll');scrolling.append(table);section.append(scrolling);
@@ -117,7 +119,7 @@
     }
     const search=node('input');search.type='search';search.name='q';search.maxLength=150;search.value=filter.q||'';
     field('کد، نام یا شرح',search);
-    options('category','دستهٔ تجهیز',categories.map(value=>[value,value]));
+    if(!readOnlyViews.has(view))options('category','دستهٔ تجهیز',categories.map(value=>[value,value]));
     if(['work','history','costs','planning'].includes(view)){
       options('orderType','نوع دستورکار',[['PM','پیشگیرانه'],['EM','اضطراری'],['CM','اصلاحی'],['BD','خرابی']]);
     }
@@ -148,11 +150,12 @@
           const g=(data.sections||[]).find(x=>x.view===view),c=node('div',null,'card kpi');
           c.append(node('div',label,'k-title'),node('div',g&&!g.denied&&Number.isInteger(g.total)?number.format(g.total):'داده ناکافی','k-val'));grid.append(c);
         }
-        totals.append(grid,node('p','موجودی مرکزی، سررسید کالیبراسیون و زمان توقف قابل انتساب به کارخانه هنوز مبنای کامل ندارند؛ آمار سراسری به جای آنها نمایش داده نمی‌شود.','muted'));
+        totals.append(grid,node('p','پوشش کارخانه‌های قابل دسترسی و دارای شناسه یکتا: '+number.format(data.coverage??0)+' از ۶.','muted'),node('p','موجودی مرکزی، سررسید کالیبراسیون و زمان توقف قابل انتساب به کارخانه هنوز مبنای کامل ندارند؛ آمار سراسری به جای آنها نمایش داده نمی‌شود.','muted'));
         host.insertBefore(totals,host.lastElementChild);
 
       }
       if(view!=='dashboard'&&!data.unavailable)host.insertBefore(filterForm(view,filter,data.categories||[]),host.lastElementChild);
+      if(readOnlyViews.has(view)&&!data.unavailable)host.insertBefore(node('p','فقط پیوندهای ثبت‌شده و قابل اثبات نمایش داده می‌شوند؛ این نما جایگزین مدیریت سراسری نیست.','muted'),host.lastElementChild);
       if(view==='requests'&&!data.unavailable&&data.factory?.id&&root.can?.('requests','create'))host.insertBefore(button('＋ ثبت درخواست کار جدید',()=>root.openReqForm({factoryId:data.factory.id})),host.lastElementChild);
       if(view==='inventory'&&root.BFGMRO)host.insertBefore(button('بانک مرکزی قطعات یدکی / سلن',()=>root.go('inv')),host.firstChild);
     }catch(error){
@@ -170,7 +173,7 @@
     if(root.BFGWorkTray?.hasActive()&&!root.BFGWorkTray.minimize())return;
     syncUser();++sequence;activePage=target;paintBar();
     if(['dash','kpi'].includes(target)&&root.BFGControlR4102?.eligible()&&(!root.BFGModules?.allows||root.BFGModules.allows('dash'))&&(target!=='kpi'||!root.BFGModules?.allows||root.BFGModules.allows('kpi'))){activePage='dash';return root.BFGControlR4102.open(selected);}
-    if(target==='selene')return independent();
+    if(target==='selene'||selected&&target==='ai')return independent();
     if(selected&&target==='kpi'){
       if(root.BFGModules?.allows&&!root.BFGModules.allows(target))return navigate.apply(this,arguments);
       if(typeof CUR!=='undefined')CUR=target;
@@ -182,8 +185,15 @@
       root.scrollTo(0,0);return;
     }
     if(target==='inv')return navigate.apply(this,arguments);
-    if(!selected&&target==='plan'&&root.BFGBackend?.user?.role==='admin')return navigate.apply(this,arguments);
-    if(selected&&Object.hasOwn(names,target)){
+    if(target==='plan'&&root.BFGBackend?.user?.role==='admin')return navigate.apply(this,arguments);
+    if(selected&&unresolvedPages.has(target)){
+      if(root.BFGModules?.allows&&!root.BFGModules.allows(target))return navigate.apply(this,arguments);
+      if(typeof CUR!=='undefined')CUR=target;
+      if(typeof buildMenu==='function')buildMenu();
+      content().replaceChildren(node('h2',unresolvedPages.get(target)+' · '+factoryLabel(selected)),node('p','رابطه معتبر برای فیلتر این ماژول هنوز تکمیل نشده است؛ اطلاعات سایر کارخانه‌ها به عنوان داده کارخانه منتخب نمایش داده نمی‌شود.'),button('نمای همه کارخانه‌ها',()=>select(null)));
+      return;
+    }
+    if((selected||target==='dash')&&Object.hasOwn(names,target)){
       if(root.BFGModules?.allows&&!root.BFGModules.allows(target))return navigate.apply(this,arguments);
       lastPage.set(selected,target);
       if(typeof CUR!=='undefined')CUR=target;
