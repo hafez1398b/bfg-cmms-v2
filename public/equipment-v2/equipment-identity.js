@@ -124,7 +124,8 @@
     .signatures{display:flex;gap:14px;margin-top:16px}
     .signatures div{flex:1;border:1px dashed #9ab;border-radius:8px;padding:8px;min-height:52px;font-size:9.5px;color:#456}
     @page{@bottom-center{content:counter(page) " / " counter(pages)}}
-    .equipment-photo{display:block;max-width:100%;max-height:160mm;object-fit:contain}
+    .equipment-photo{display:block;max-width:100%;max-height:42mm;object-fit:contain}
+    .passport-parts{column-count:2;column-gap:3mm}.part-group{break-inside:avoid;margin-bottom:2mm}.part-group th{background:#f2dda7!important;color:#163f58!important}.part-group td,.part-group th{padding:2px 5px!important}.part-group small{color:#456;font-size:8px}.sheet h3{background:#153c54;color:white;padding:3px 7px;margin:7px 0 4px;font-size:11px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.sheet .head{padding:6px;print-color-adjust:exact;-webkit-print-color-adjust:exact}.sheet .grid td{padding:3px 5px}.sheet .qrbox .frame svg{width:100%;height:100%}.passport-meta{font-size:10px;line-height:1.6}.part-group th{print-color-adjust:exact;-webkit-print-color-adjust:exact}
     @media print{thead{display:table-header-group}tr{break-inside:avoid}h3{break-after:avoid}body{padding:0}.noprint{display:none}.sheet{page-break-after:always}.sheet:last-child{page-break-after:auto}}
     .noprint{margin:0 auto 12px;max-width:186mm;text-align:left}
     .noprint button{font:inherit;padding:7px 16px;border-radius:8px;border:1px solid #10202f;background:#10202f;color:#fff;cursor:pointer}
@@ -148,6 +149,19 @@
   // The A4 sheet markup, shared by the single print document, the batch document and the
   // in-app passport route. model: {asset, labels:{status,operationalStatus,installDate},
   // spares:{state,rows}, link, qr, printedBy, printedAt, companyName, logo}
+  // Print projection only: retain actual parentage, omit subsystem headings.
+  function compactStructure(rows){
+    if(!Array.isArray(rows))return '<p class="na">دریافت ساختار ناموفق یا غیرمجاز است.</p>';
+    const groups=[];let current=null;const orphans=[];
+    for(const row of rows){
+      const [level,code,name]=row;
+      if(level==='زیرسیستم'){current=null;continue;}
+      if(level==='قطعهٔ اصلی'){current={code,name,children:[]};groups.push(current);}
+      else if(level==='زیرقطعه'){if(current)current.children.push({code,name});else orphans.push({code,name});}
+    }
+    const label=r=>shown(r.name)+(r.code?' <small dir="ltr">'+esc(r.code)+'</small>':'');
+    return '<h3>ساختار قطعات</h3>'+(groups.length?'<div class="passport-parts">'+groups.map(g=>'<table class="grid part-group"><thead><tr><th>'+label(g)+'</th></tr></thead><tbody>'+g.children.map(p=>'<tr><td>'+label(p)+'</td></tr>').join('')+'</tbody></table>').join('')+'</div>':'<p class="na">قطعه اصلی ثبت نشده است.</p>')+(orphans.length?'<p class="na">زیرقطعات فاقد والد اصلی در نمای دریافتی: '+orphans.map(label).join('، ')+'</p>':'');
+  }
   function identitySheetHtml(model){
     const m=model||{},a=m.asset||{};
     if(!text(a.code)&&!text(a.name))throw Object.assign(new Error('EQUIPMENT_DATA_REQUIRED'),{code:'EQUIPMENT_DATA_REQUIRED'});
@@ -164,18 +178,19 @@
     return `<div class="sheet">
   <div class="head">
     <div class="brand">${logo}<div><h1>${esc(company)}</h1><small>سامانه جامع نگهداری و تعمیرات (CMMS) · پرونده دیجیتال تجهیز</small></div></div>
+    <div class="passport-meta">کد سند: ${shown(m.documentControl?.code)}<br>بازنگری سند: ${shown(m.documentControl?.revision)}<br>تاریخ تصویب: ${shown(m.documentControl?.approvedAt)}</div>
     ${qr}
   </div>
   <div class="title"><h2>شناسنامه تجهیز | ${esc(a.name||'')}</h2><span class="code">${esc(a.code||'')}</span></div><p class="muted">نسخه رکورد: ${shown(a.row_version)} · وضعیت: ${shown(m.labels?.status)} · اطلاعات از پرونده دیجیتال در زمان دریافت</p>
   ${visible('profile')?`<section data-print-section="profile"><table class="grid fields"><tbody>${fieldRows.join('')}</tbody></table></section>`:''}
-  ${visible('structure')&&m.structure?`<div data-print-section="structure">${printTable('ساختار تجهیز',['سطح','کد','نام'],m.structure)}</div>`:''}
+  ${visible('structure')?`<div data-print-section="structure">${compactStructure(m.structure)}</div>`:''}
   ${visible('maintenance')?`<div data-print-section="maintenance">${m.maintenance===null?'<h3>نگهداری و ایمنی</h3><p class="na">دریافت برنامه PM ناموفق یا غیرمجاز است.</p>':printTable('نگهداری و ایمنی',['کد','فعالیت','وضعیت','تناوب','مسئول','ارجاع سیستمی','سررسید','ایمنی'],m.maintenance||[])}</div>`:''}
-  ${visible('historical')?`<div data-print-section="historical">${historicalSection(m.historical)}</div>`:''}
   ${visible('spares')?`<div data-print-section="spares">${sparesSection(m.spares)}</div>`:''}
   ${visible('documents')?`<div data-print-section="documents">${m.documents===null?'<p class="na">دریافت مدارک ناموفق یا غیرمجاز است.</p>':printTable('اسناد و مدارک',['کد','عنوان','نسخه','اعتبار'],m.documents||[])}</div>`:''}
   ${visible('calibrations')?`<div data-print-section="calibrations">${m.calibrations===null?'<p class="na">دریافت سوابق کالیبراسیون ناموفق یا غیرمجاز است.</p>':printTable('سوابق کالیبراسیون و بازرسی',['ابزار/محل','کد','نتیجه','تاریخ','سررسید','گواهی','مدرک'],m.calibrations||[])}</div>`:''}
   ${visible('photo')&&m.photo?`<section data-print-section="photo"><h3>تصویر تجهیز</h3><img class="equipment-photo" src="${esc(m.photo)}" alt="تصویر تجهیز"></section>`:''}
   ${visible('signatures')?`<div class="signatures" data-print-section="signatures"><div>تهیه و تأیید مسئول تجهیز</div><div>تأیید مدیر نگهداری و تعمیرات</div></div>`:''}
+  ${visible('historical')?`<div data-print-section="historical">${historicalSection(m.historical)}</div>`:''}
   <div class="foot">
     <span>تاریخ چاپ: ${shown(m.printedAt)} · چاپ‌کننده: ${shown(m.printedBy)}</span>
     ${m.updatedAt?`<span>آخرین به‌روزرسانی ${shown(m.updatedAt)}</span>`:''}
@@ -235,5 +250,5 @@ ${body}
 </body></html>`;
   }
 
-  return {NOT_RECORDED,printSections,dossierLink,passportLink,qrSvg,identityRows,identitySheetHtml,identityCardHtml,identityBatchHtml,qrLabelHtml,labelsSheetHtml};
+  return {NOT_RECORDED,printSections,compactStructure,dossierLink,passportLink,qrSvg,identityRows,identitySheetHtml,identityCardHtml,identityBatchHtml,qrLabelHtml,labelsSheetHtml};
 });
