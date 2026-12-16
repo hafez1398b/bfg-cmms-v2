@@ -36,3 +36,8 @@ test('missing evidence is never rendered as a zero reading or a needle',()=>{
 test('PM missing source yields null',()=>{
  assert.equal(calculate(evidence,null,null,6,now).compliance,null);
 });
+
+const {pareto,requestCounts,metricCatalog,metricAnalysis}=require('../public/insights/control-r4102');
+test('R4111 Pareto uses measured downtime only and cumulative total',()=>{const p=pareto([{assetId:'a',downtimeMinutes:30},{assetId:'a',downtimeMinutes:10},{assetId:'b',downtimeMinutes:60},{assetId:'c',downtimeMinutes:null}]);assert.equal(p.total,100);assert.equal(p.excluded,1);assert.deepEqual(p.rows.map(r=>[r.id,r.cumulative]),[['b',60],['a',100]]);});
+test('R4111 request urgency counts preserve scope and pending state',()=>{const e={...evidence,requests:[{id:'r1',scope:'B1',status:'new',urgency:'critical'},{id:'r2',scope:'B2',status:'review',urgency:'high'},{id:'r3',scope:'B1',status:'wo',urgency:'critical'},{id:'r4',scope:'BT',status:'new',urgency:'critical'}]};assert.deepEqual(requestCounts(calculate(e,pm,null,6,now).pending),{all:2,critical:1,high:1,normal:0});assert.equal(requestCounts(calculate(e,pm,1,6,now).pending).all,1);});
+test('R4111 KPI catalog preserves missing metrics and does not invent targets',()=>{const m=calculate(evidence,pm,null,6,now);const rows=metricCatalog(m);assert.equal(rows.length,28);assert.equal(new Set(rows.map(r=>r.id)).size,28);assert.equal(rows.find(r=>r.id==='PM Compliance').value,50);assert.equal(rows.find(r=>r.id==='MTBF').value,null);assert.match(metricAnalysis(rows.find(r=>r.id==='MTBF')), /اطلاعات کافی/);});
