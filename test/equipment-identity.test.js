@@ -192,7 +192,7 @@ function uiHarness({ sparesBehavior = null, getBehavior = null, popupBlocked = f
   vm.runInContext(read('public/equipment-v2/equipment-identity.js'), context);
   vm.runInContext(read('public/equipment-v2/equipment-v2.js'), context);
   Object.assign(context.EQV2, { detail: true, detailKey: 'B1P01', detailId: asset.id, tab: 'technical' });
-  return { context, content, detailBody, printWindow, calls, toasts, modals, asset, clickPassportPrint: () => { assert.equal(typeof passportClick, 'function'); passportClick(); } };
+  return { context, content, detailBody, printWindow, calls, toasts, modals, asset, clickPassportPrint: () => { assert.equal(typeof passportClick, 'function'); return passportClick(); } };
 }
 
 test('D4 UI: QR and print are independent header actions and the dossier keeps exactly eleven tabs', async () => {
@@ -296,11 +296,17 @@ test('D4 passport: openPassport renders the real sheet in-app and a denied fetch
   assert.match(h.content.innerHTML, /شناسنامه تجهیز/);
   assert.match(h.content.innerHTML, /B1P01/);
   assert.match(h.content.innerHTML, /data-print-passport/);
-  h.clickPassportPrint();
+  await h.clickPassportPrint();
   assert.equal(h.printWindow.printed, 1);
   assert.match(h.printWindow.html, /data-print-section="profile"/);
   assert.doesNotMatch(h.printWindow.html, /data-print-section="spares"/);
-  assert.deepEqual(h.calls.get, ['B1P01'], 'printing uses already fetched real model');
+  assert.deepEqual(h.calls.get, ['B1P01','b1-eq-p01'], 'printing refreshes real model');
+  assert.deepEqual(h.calls.spares, ['b1-eq-p01','b1-eq-p01']);
+  const revoked = uiHarness({getBehavior: id => { if(id==='b1-eq-p01')throw Object.assign(new Error('PERMISSION_DENIED'),{code:'PERMISSION_DENIED'}); return {data:ASSET}; }});
+  await revoked.context.eqv2OpenPassport('B1P01');
+  await revoked.clickPassportPrint();
+  assert.equal(revoked.printWindow.printed,0,'revoked access must prevent printing');
+  assert.equal(revoked.printWindow.html,'');
   const denied = uiHarness({ getBehavior: () => { throw Object.assign(new Error('PERMISSION_DENIED'), { payload: { error: 'PERMISSION_DENIED' } }); } });
   await denied.context.eqv2OpenPassport('B1P01');
   assert.match(denied.content.innerHTML, /شناسنامه تجهیز دریافت نشد/);
