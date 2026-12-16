@@ -109,6 +109,24 @@ function createMaintenanceRouter({ pool, security, requestStorageDir, moduleServ
   router.post('/work-orders/:id/permit', security.authorize('work_order.edit'), send(async req => ({ data:await service.linkWorkOrderPermit(pool, req.user, req.params.id, req.body || {}) })));
 
   router.get('/requests', security.authorize('request.view'), send(async req => ({ data: await service.listRequests(pool, req.query) })));
+  // R4111: admin dashboard drill-down, same canonical lineage as KPI evidence.
+  router.get('/requests/dashboard-priority', security.authorize('request.view'), send(async req => {
+    if(req.user.role!=='admin')throw routeError(403,'PERMISSION_DENIED');
+    const scope=String(req.query.factoryNo||'');const urgency=String(req.query.urgency||'');const offset=Number(req.query.offset||0);
+    if((scope&&!/^[1-6]$/.test(scope))||(urgency&&!['critical','high','normal'].includes(urgency))||!Number.isInteger(offset)||offset<0||offset>100000)throw routeError(422,'REQUEST_FILTER_INVALID');
+    const {rows}=await pool.query(`WITH RECURSIVE tree AS (
+  SELECT id, CASE WHEN id='bfg-transport' THEN 'BT' ELSE code END AS factory, ARRAY[id]::text[] AS path
+  FROM assets WHERE deleted_at IS NULL AND (id='bfg-transport' OR (type='site' AND code IN ('B1','B2','B3','B4','B5','B6')))
+  UNION ALL SELECT a.id,t.factory,t.path||a.id FROM assets a JOIN tree t ON a.parent=t.id
+  WHERE a.deleted_at IS NULL AND NOT a.id=ANY(t.path)
+), scopes AS (SELECT id,CASE WHEN count(DISTINCT factory)=1 THEN min(factory) ELSE 'UNMAPPED' END AS scope FROM tree GROUP BY id)
+    SELECT r.id,r.no AS code,r.descr AS title,r.status,r.urgency,r.type,r.created_at AS at,a.name AS equipment,coalesce(s.scope,'UNMAPPED') AS scope,count(*) OVER()::int AS total
+    FROM requests r LEFT JOIN scopes s ON s.id=r.asset_id LEFT JOIN assets a ON a.id=r.asset_id
+    WHERE r.deleted_at IS NULL AND r.status IN ('new','review') AND ($1::text IS NULL OR r.urgency=$1)
+    AND ($2::text IS NULL AND s.scope IN ('B1','B2','B3','B4','B5','B6') OR s.scope=$2)
+    ORDER BY CASE r.urgency WHEN 'critical' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,r.created_at DESC NULLS LAST,r.id LIMIT 50 OFFSET $3`,[urgency||null,scope?'B'+scope:null,offset]);
+    return {data:{total:rows[0]?.total||0,offset,rows:rows.map(({total,...row})=>row)}};
+  }));
   router.get('/requests/:id', security.authorize('request.view'), send(async req => ({ data: await service.getRequest(pool, req.params.id) })));
   router.post('/requests', security.authorize('request.create'), send(async req => {
     const data = await service.createRequest(pool, req.user, req.body || {});
