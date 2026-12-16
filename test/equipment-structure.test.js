@@ -243,6 +243,9 @@ function structurePool(options = {}) {
     // The dossier detail endpoint: it must keep resolving the location and the category of a root
     // equipment whose parent is a location node, exactly like the comprehensive registry list does.
     if (/SELECT a\.\*,c\.name category_name/.test(sql)) {
+      assert.equal(values.length,3);
+      assert.match(sql,/role_permissions/);
+      assert.match(sql,/user_scopes/);
       const detailRow = assets.get(values[0])
         || [...assets.values()].find(row => String(row.code || '').toLowerCase() === String(values[0] || '').toLowerCase());
       if (!detailRow || detailRow.deleted_at) return { rows: [] };
@@ -251,6 +254,13 @@ function structurePool(options = {}) {
         parent_name: detailParent ? detailParent.name : null, location_name: detailParent ? detailParent.name : null,
         pm_plans: [], work_orders: [], maintenance_history: [], requests: [], spare_parts: [], children: [],
         calibration_instruments: [], failures: [], checklist_executions: [], documents: [], instructions: [], movements: [] }] };
+    }
+    // No consumption ledger entries are seeded in this fixture.
+    if (/FROM inventory_ledger l JOIN items i/.test(sql)) {
+      assert.equal(values.length,1);
+      assert.match(sql,/l\.equipment_id=\$1/);
+      assert.match(sql,/l\.movement='consume'/);
+      return { rows: [] };
     }
     // The dossier breadcrumb: walk the real parent chain upwards, location nodes included.
     if (/FROM ancestry ORDER BY depth DESC/.test(sql)) {
