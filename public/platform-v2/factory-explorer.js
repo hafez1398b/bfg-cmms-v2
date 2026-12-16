@@ -172,7 +172,7 @@
   root.go=function(target){
     if(root.BFGWorkTray?.hasActive()&&!root.BFGWorkTray.minimize())return;
     syncUser();++sequence;activePage=target;paintBar();
-    if(['dash','kpi'].includes(target)&&root.BFGControlR4102?.eligible()&&(!root.BFGModules?.allows||root.BFGModules.allows('dash'))&&(target!=='kpi'||!root.BFGModules?.allows||root.BFGModules.allows('kpi'))){activePage='dash';return root.BFGControlR4102.open(selected);}
+    if(['dash','kpi'].includes(target)&&root.BFGControlR4102?.eligible()&&(!root.BFGModules?.allows||root.BFGModules.allows('dash'))&&(target!=='kpi'||!root.BFGModules?.allows||root.BFGModules.allows('kpi'))){activePage=target;return root.BFGControlR4102.open(selected,target);}
     if(target==='selene'||selected&&target==='ai')return independent();
     if(selected&&target==='kpi'){
       if(root.BFGModules?.allows&&!root.BFGModules.allows(target))return navigate.apply(this,arguments);
