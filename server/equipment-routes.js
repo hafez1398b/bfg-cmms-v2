@@ -147,8 +147,10 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
       const where = [
         `a.type='eq'`,
         `a.deleted_at IS NULL`,
-        `${effectiveStructureKind} NOT IN ${internalKinds}`,
-        `NOT EXISTS (SELECT 1 FROM assets structural_parent WHERE structural_parent.id=a.parent AND structural_parent.type='eq')`
+        `(( ${effectiveStructureKind} NOT IN ${internalKinds}
+          AND NOT EXISTS (SELECT 1 FROM assets structural_parent WHERE structural_parent.id=a.parent AND structural_parent.type='eq' AND structural_parent.deleted_at IS NULL))
+          OR (a.cls='زیرتجهیز' AND EXISTS (SELECT 1 FROM assets registry_parent WHERE registry_parent.id=a.parent AND registry_parent.type='eq' AND registry_parent.deleted_at IS NULL
+          AND COALESCE(NULLIF(registry_parent.ext->>'structureKind',''),NULLIF(registry_parent.ext->>'nodeKind',''),'equipment') NOT IN ${internalKinds})))`
       ];
       const values = [];
       const add = (sql, value) => {
@@ -529,9 +531,11 @@ function createEquipmentRouter({ pool, io, authenticateToken, aiRegistry, securi
          LEFT JOIN assets p ON p.id=a.parent
          LEFT JOIN users responsible ON responsible.id=a.responsible_user_id
          WHERE (a.id=$1 OR lower(a.code)=lower($1)) AND a.deleted_at IS NULL
-           AND COALESCE(a.ext->>'nodeKind','equipment') NOT IN ('sub-equipment','subsystem','main-component','sub-component')
+           AND a.type='eq' AND ((COALESCE(NULLIF(a.ext->>'structureKind',''),NULLIF(a.ext->>'nodeKind',''),'equipment') NOT IN ('sub-equipment','subsystem','main-component','sub-component','sub','sys','panel')
            AND NOT EXISTS(SELECT 1 FROM assets structural_parent WHERE structural_parent.id=a.parent
-             AND structural_parent.type='eq' AND structural_parent.deleted_at IS NULL) AND a.type='eq'
+             AND structural_parent.type='eq' AND structural_parent.deleted_at IS NULL))
+           OR (a.cls='زیرتجهیز' AND EXISTS (SELECT 1 FROM assets registry_parent WHERE registry_parent.id=a.parent AND registry_parent.type='eq' AND registry_parent.deleted_at IS NULL
+             AND COALESCE(NULLIF(registry_parent.ext->>'structureKind',''),NULLIF(registry_parent.ext->>'nodeKind',''),'equipment') NOT IN ('sub-equipment','subsystem','main-component','sub-component','sub','sys','panel'))))
            AND EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role=$2 AND rp.granted AND rp.permission IN ('*','equipment.view'))
            AND ($2='admin' OR EXISTS (SELECT 1 FROM user_scopes scope WHERE scope.user_id=$3 AND
              (scope.scope_type='company' OR (scope.scope_type='equipment' AND scope.scope_id=a.id)
