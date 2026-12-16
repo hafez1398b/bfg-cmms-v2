@@ -51,7 +51,7 @@ test('route-level RBAC blocks technician mutation before database access', async
 
 test('detail route derives passport sections and an ancestry breadcrumb', async () => {
   const pool = { query: async (sql, values) => {
-    if (/SELECT 1 FROM role_permissions/.test(sql)) {
+    if (/^\s*SELECT 1 FROM role_permissions/.test(sql)) {
       assert.equal(values[0], 'tech');
       assert.ok(['inventory.view','cost.view'].includes(values[1]));
       return { rows: [] };
