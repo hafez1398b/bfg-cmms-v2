@@ -97,7 +97,7 @@
     *{box-sizing:border-box}
     body{font-family:Vazirmatn,Tahoma,sans-serif;color:#10202f;margin:0;padding:14px;font-size:11px;line-height:1.8}
     .sheet{max-width:186mm;margin:0 auto}
-    .head{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:2.5px solid #10202f;padding-bottom:10px}
+    .head{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:3px solid #b99b62;padding:12px;background:#eef3f8;border-radius:10px}
     .head .brand{display:flex;align-items:center;gap:10px}
     .head img{width:52px;height:52px;border-radius:10px;object-fit:cover}
     .head h1{font-size:15px;margin:0}
@@ -106,12 +106,12 @@
     .qrbox .frame{width:96px;height:96px;border:1.5px solid #10202f;border-radius:8px;padding:4px;background:#fff}
     .qrbox small{font-size:8px;color:#456;display:block;margin-top:3px}
     .title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:12px 0 8px}
-    .title h2{font-size:14px;margin:0}
+    .title h2{font-size:16px;margin:0;color:#163f58}
     .title .code{font-size:13px;font-weight:800;direction:ltr}
     h2{font-size:12px;margin:14px 0 6px;border-right:3px solid #10202f;padding-right:7px}
     table.grid{width:100%;border-collapse:collapse;font-size:10.5px}
     table.grid th,table.grid td{border:1px solid #9ab;padding:5px 7px;text-align:right;vertical-align:top}
-    table.grid th{background:#eef3f8;font-size:10px}
+    table.grid th{background:#e5edf3;color:#163f58;font-size:10px}
     [data-print-section="historical"] td:first-child,[data-print-section="maintenance"] td:first-child{overflow-wrap:anywhere;direction:ltr}
     [data-print-section="historical"] table,[data-print-section="maintenance"] table{font-size:9.5px}
     [data-print-section="historical"] td,[data-print-section="maintenance"] td{overflow-wrap:anywhere;padding:4px}
@@ -166,7 +166,7 @@
     <div class="brand">${logo}<div><h1>${esc(company)}</h1><small>سامانه جامع نگهداری و تعمیرات (CMMS) · پرونده دیجیتال تجهیز</small></div></div>
     ${qr}
   </div>
-  <div class="title"><h2>شناسنامه تجهیز</h2><span class="code">${esc(a.code||'')}</span></div>
+  <div class="title"><h2>شناسنامه تجهیز | ${esc(a.name||'')}</h2><span class="code">${esc(a.code||'')}</span></div><p class="muted">نسخه رکورد: ${shown(a.row_version)} · وضعیت: ${shown(m.labels?.status)} · اطلاعات از پرونده دیجیتال در زمان دریافت</p>
   ${visible('profile')?`<section data-print-section="profile"><table class="grid fields"><tbody>${fieldRows.join('')}</tbody></table></section>`:''}
   ${visible('structure')&&m.structure?`<div data-print-section="structure">${printTable('ساختار تجهیز',['سطح','کد','نام'],m.structure)}</div>`:''}
   ${visible('maintenance')?`<div data-print-section="maintenance">${m.maintenance===null?'<h3>نگهداری و ایمنی</h3><p class="na">دریافت برنامه PM ناموفق یا غیرمجاز است.</p>':printTable('نگهداری و ایمنی',['کد','فعالیت','وضعیت','تناوب','مسئول','ارجاع سیستمی','سررسید','ایمنی'],m.maintenance||[])}</div>`:''}
