@@ -168,10 +168,43 @@
     content().replaceChildren(mount);
     root.BFGSelene.mount(mount,{independent:true});
   }
+  let priorityFilter=null;
+  function openPriorityRequests(urgency=''){
+    if(root.BFGBackend?.user?.role!=='admin'||!['','critical','high','normal'].includes(urgency))return;
+    priorityFilter={urgency};root.go('requests');
+  }
+  async function priorityRequests(offset=0){
+    const id=++sequence,factory=selected,host=content(),uid=root.BFGBackend?.user?.id,urgency=priorityFilter?.urgency||'';
+    const labels={critical:'فوق‌العاده ضروری',high:'ضروری',normal:'عادی'};
+    const statusLabels={new:'جدید',review:'در انتظار بررسی'};
+    host.replaceChildren(node('h2','درخواست‌های تعمیرات و کار · '+factoryLabel(factory)));
+    const controls=node('div',null,'factory-filters'),selectBox=node('select');
+    for(const [value,label] of [['','تمام درخواست‌های در انتظار'],...Object.entries(labels)]){const opt=node('option',label);opt.value=value;selectBox.append(opt);}
+    selectBox.value=urgency;selectBox.onchange=()=>openPriorityRequests(selectBox.value);
+    controls.append(node('label','فوریت'),selectBox,button('تمام وضعیت‌ها و مدیریت درخواست‌ها',()=>{priorityFilter=null;root.go('requests');}),button('بازگشت به داشبورد',()=>root.go('dash')));
+    host.append(controls,node('p','در حال دریافت درخواست‌های ثبت‌شده…'));
+    try{
+      const {data}=await root.bfgApi('/api/requests/dashboard-priority?'+new URLSearchParams({factoryNo:factory||'',urgency,offset}));
+      if(id!==sequence||selected!==factory||root.BFGBackend?.user?.id!==uid)return;
+      const section=node('section',null,'card factory-result-card');
+      section.append(node('h3',number.format(data.total)+' درخواست در انتظار بررسی'));
+      const table=node('table',null,'tbl'),thead=node('thead'),header=node('tr'),tbody=node('tbody');
+      for(const label of ['شماره درخواست','شرح درخواست','تجهیز','فوریت','وضعیت','تاریخ ثبت','عملیات'])header.append(node('th',label));
+      thead.append(header);table.append(thead,tbody);
+      for(const row of data.rows){const tr=node('tr');for(const v of [row.code,row.title,row.equipment,labels[row.urgency]||row.urgency,statusLabels[row.status]||row.status,displayDate(row.at)])tr.append(node('td',v??'—'));const action=node('td');action.append(button('بازکردن درخواست',()=>root.openReq(row.id)));tr.append(action);tbody.append(tr);}
+      const scroll=node('div',null,'factory-result-scroll');scroll.append(table);section.append(scroll);
+      if(!data.rows.length)section.append(node('p','درخواست منطبق یافت نشد.'));
+      if(offset>0)section.append(button('قبلی',()=>priorityRequests(Math.max(0,offset-50))));
+      if(offset+data.rows.length<data.total)section.append(button('بعدی',()=>priorityRequests(offset+50)));
+      host.lastElementChild.replaceWith(section);
+    }catch(error){if(id===sequence)host.lastElementChild.textContent='دریافت درخواست‌ها انجام نشد؛ مجوز و اتصال سرور را بررسی کنید.';}
+  }
   const navigate=root.go;
   root.go=function(target){
     if(root.BFGWorkTray?.hasActive()&&!root.BFGWorkTray.minimize())return;
     syncUser();++sequence;activePage=target;paintBar();
+    if(target!=='requests')priorityFilter=null;
+    if(target==='requests'&&priorityFilter&&root.BFGBackend?.user?.role==='admin'&&(!root.BFGModules?.allows||root.BFGModules.allows(target))){if(typeof CUR!=='undefined')CUR=target;if(typeof buildMenu==='function')buildMenu();document.getElementById('sidebar')?.classList.remove('open');root.scrollTo(0,0);return priorityRequests();}
     if(['dash','kpi'].includes(target)&&root.BFGControlR4102?.eligible()&&(!root.BFGModules?.allows||root.BFGModules.allows('dash'))&&(target!=='kpi'||!root.BFGModules?.allows||root.BFGModules.allows('kpi'))){activePage=target;return root.BFGControlR4102.open(selected,target);}
     if(target==='selene'||selected&&target==='ai')return independent();
     if(selected&&target==='kpi'){
@@ -210,7 +243,7 @@
     if(data.factory?.id&&data.factory.number!==selected)select(data.factory.number,false);
     return data;
   }
-  root.BFGFactoryExplorer={ask,resultBlock,factoryLabel,select,selection:()=>selected};
+  root.BFGFactoryExplorer={ask,resultBlock,factoryLabel,select,openPriorityRequests,selection:()=>selected};
   paintBar();
   document.getElementById('openIndependentSelene')?.addEventListener('click',()=>root.go('selene'));
 })();
