@@ -2103,6 +2103,7 @@
       if(content)content.innerHTML=`<div class="eqv2-passport">
         <div class="eqv2-passport-toolbar noprint">
           <button class="btn btn-ghost" onclick="eqv2OpenDetail('${escText(a.code||a.id)}')">بازگشت به پرونده</button>
+          <button class="btn btn-ghost" data-refresh-passport>↻ دریافت آخرین اطلاعات پرونده</button>
           <button class="btn btn-primary" data-print-passport>🖨 چاپ شناسنامه A4 / PDF</button>
           <fieldset><legend>بخش‌های چاپ</legend>${Object.entries(identity.printSections)
             .filter(([key])=>key!=='photo'||model.photo)
@@ -2110,9 +2111,11 @@
         </div>
         <div class="eqv2-passport-sheet">${identity.identitySheetHtml(model)}</div>
       </div>`;
-      content?.querySelector?.('[data-print-passport]')?.addEventListener('click',()=>{
+      const passportUid=window.BFGBackend?.user?.id;
+      content?.querySelector?.('[data-refresh-passport]')?.addEventListener('click',()=>openPassport(a.id,{push:false}));
+      content?.querySelector?.('[data-print-passport]')?.addEventListener('click',async()=>{
         const sections=[...content.querySelectorAll('.eqv2-passport-toolbar input:checked')].map(input=>input.value);
-        openPrintWindow(identity.identityCardHtml({...model,sections}));
+        try{const {data:fresh}=await R().get(a.id);const result=await passportModelFor(fresh);if(window.BFGBackend?.user?.id!==passportUid||E.passport?.id!==a.id)throw Error('SESSION_CHANGED');openPrintWindow(result.identity.identityCardHtml({...result.model,sections}));}catch(error){identitySay(error);}
       });
       window.scrollTo(0,0);
     }catch(error){
