@@ -480,7 +480,9 @@ test('D4 link: duplicate active link is 409; an archived link requires explicit 
     assert.equal((await restored.json()).historyPreserved, true);
     const stored = archivedPool.links.get('eq-root:item-1');
     assert.equal(stored.deleted_at, null);
-    assert.equal(stored.relation_type, 'general-spare');
+    assert.equal(stored.relation_type, 'key-spare', 'restore preserves the original relation');
+    assert.equal(stored.quantity_required, 2, 'restore preserves the original quantity');
+    assert.equal(stored.notes, 'یاتاقان سمت پروانه');
     assert.equal(stored.row_version, 4);
     assert.ok(archivedPool.state.audit.some(row => row.action === 'spare-link-restore'));
     assert.equal(archivedPool.state.outbox[0].payload.action, 'restore');
