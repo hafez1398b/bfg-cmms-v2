@@ -144,4 +144,43 @@ test('structure review on PostgreSQL', {skip:!process.env.STRUCTURE_TEST_SOCKET}
     assert.equal((await pool.query("SELECT name FROM assets WHERE id='candidate-a'")).rows[0].name,'selected name');
     assert.equal((await pool.query("SELECT name FROM assets WHERE id='candidate-b'")).rows[0].name,'second');
   });
+  await t.test('AI recommendation review enforces equipment scope before conflicts or writes',async()=>{
+    const {createAIRouter}=require('../server/ai-routes');
+    const outside='ai-review-outside';
+    await pool.query("INSERT INTO assets(id,code,name,type) VALUES($1,$2,'outside AI scope','eq')",[outside,'AI-OUTSIDE']);
+    async function recommendation(equipmentId){
+      const run=crypto.randomUUID(),id=crypto.randomUUID();
+      await pool.query(`INSERT INTO ai_runs(id,purpose,provider,model,user_id,equipment_id,context_manifest,prompt_hash,status)
+        VALUES($1,'repair_recommendation','local','test', $2,$3,'{}'::jsonb,'test','succeeded')`,[run,user.id,equipmentId]);
+      await pool.query(`INSERT INTO ai_recommendations(id,ai_run_id,recommendation_type,recommendation,reason)
+        VALUES($1,$2,'diagnosis','synthetic recommendation','test only')`,[id,run]);
+      return id;
+    }
+    const denied=await recommendation(outside), allowed=await recommendation('root'), unattached=await recommendation(null);
+    const app=express();app.use(express.json());
+    // Isolate the resource Scope check from the separate authentication/role middleware.
+    app.use(createAIRouter({pool,authenticateToken(req,res,next){req.user=user;next();},
+      authorize(){return (_req,_res,next)=>next();},hasPermission:async()=>true,registry:{}}));
+    const srv=app.listen(0,'127.0.0.1');await new Promise(r=>srv.once('listening',r));
+    const review=(id,rowVersion)=>fetch(`http://127.0.0.1:${srv.address().port}/recommendations/${id}/review`,
+      {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'approved',note:'scope test',rowVersion})});
+    const snapshot=async id=>(await pool.query('SELECT status,reviewed_by,row_version FROM ai_recommendations WHERE id=$1',[id])).rows[0];
+    const auditCount=async()=>Number((await pool.query("SELECT count(*) FROM audit_x WHERE action='ai-review'")).rows[0].count);
+    try{
+      const before=await snapshot(denied),auditBefore=await auditCount();
+      for(const version of [999,1]){
+        const response=await review(denied,version);
+        assert.equal(response.status,403);
+        const body=await response.json();assert.equal(body.error,'EQUIPMENT_SCOPE_DENIED');assert.equal(body.current,undefined);
+      }
+      assert.equal((await review(unattached,1)).status,404);
+      assert.deepEqual(await snapshot(denied),before);
+      assert.equal(await auditCount(),auditBefore);
+      const stale=await review(allowed,999);assert.equal(stale.status,409);
+      const ok=await review(allowed,1);assert.equal(ok.status,200);
+      const after=await snapshot(allowed);assert.equal(after.status,'approved');assert.equal(after.reviewed_by,user.id);assert.equal(Number(after.row_version),2);
+      assert.equal(await auditCount(),auditBefore+1);
+    }finally{await new Promise(r=>srv.close(r));}
+  });
+
 });
