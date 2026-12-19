@@ -35,7 +35,7 @@ try {
     & {
         $ErrorActionPreference = 'Continue'
         $PSNativeCommandUseErrorActionPreference = $false
-        & docker build --file (Join-Path $source 'scripts/staging/Dockerfile.postgres-test') --build-arg "CANDIDATE_SHA=$sha" --tag $tag $source 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $report -Append
+        & docker build --no-cache --file (Join-Path $source 'scripts/staging/Dockerfile.postgres-test') --build-arg "CANDIDATE_SHA=$sha" --tag $tag $source 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $report -Append
         $script:buildExit = $LASTEXITCODE
     }
     if ($buildExit -ne 0) { throw "Test image build failed (exit $buildExit)." }
