@@ -1,0 +1,13 @@
+# Standalone test image; it is not the application deployment image.
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql postgresql-client ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci && npm audit --audit-level=high
+COPY --chown=node:node . .
+RUN chown node:node /app
+ARG CANDIDATE_SHA
+ENV BFG_TEST_SHA=${CANDIDATE_SHA} BFG_ISOLATED_POSTGRES_TEST=1
+USER node
+ENTRYPOINT ["bash", "/app/scripts/staging/run-isolated-postgres.sh"]

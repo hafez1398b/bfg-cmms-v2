@@ -34,6 +34,12 @@ function createAIRouter({pool,authenticateToken,authorize,hasPermission,registry
       await client.query('BEGIN');
       const current=await client.query(`SELECT r.*,run.equipment_id FROM ai_recommendations r JOIN ai_runs run ON run.id=r.ai_run_id WHERE r.id=$1 FOR UPDATE`,[req.params.id]);
       if(!current.rows[0]){await client.query('ROLLBACK');return res.sendStatus(404);}
+      // A review grant does not authorize access to recommendations for other equipment.
+      // Check the canonical equipment ID before returning version/status conflicts or writing.
+      const equipmentId=current.rows[0].equipment_id;
+      if(!equipmentId){await client.query('ROLLBACK');return res.sendStatus(404);}
+      const equipment=await requireEquipmentScope(client,req.user,equipmentId);
+      if(equipment.id!==equipmentId){await client.query('ROLLBACK');return res.sendStatus(404);}
       if(Number(current.rows[0].row_version)!==version){await client.query('ROLLBACK');return res.status(409).json({error:'VERSION_CONFLICT',current:current.rows[0]});}
       if(!['pending_approval','ai_suggested'].includes(current.rows[0].status)){await client.query('ROLLBACK');return res.status(409).json({error:'ALREADY_REVIEWED',current:current.rows[0]});}
       const updated=await client.query(`UPDATE ai_recommendations SET status=$2,reviewed_by=$3,reviewed_at=now(),review_note=$4,row_version=row_version+1 WHERE id=$1 RETURNING *`,[req.params.id,action,req.user.id,note]);
