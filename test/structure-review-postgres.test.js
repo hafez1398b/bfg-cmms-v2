@@ -180,6 +180,13 @@ test('structure review on PostgreSQL', {skip:!process.env.STRUCTURE_TEST_SOCKET}
       const ok=await review(allowed,1);assert.equal(ok.status,200);
       const after=await snapshot(allowed);assert.equal(after.status,'approved');assert.equal(after.reviewed_by,user.id);assert.equal(Number(after.row_version),2);
       assert.equal(await auditCount(),auditBefore+1);
+      const rollbackRec=await recommendation('root'),snapshotBefore=await snapshot(rollbackRec);
+      await pool.query("ALTER TABLE audit_x ADD CONSTRAINT test_ai_review_audit_failure CHECK (action <> 'ai-review') NOT VALID");
+      try{
+        const fail=await review(rollbackRec,1);assert.equal(fail.status,500);
+        assert.deepEqual(await snapshot(rollbackRec),snapshotBefore);
+        assert.equal(await auditCount(),auditBefore+1);
+      }finally{await pool.query('ALTER TABLE audit_x DROP CONSTRAINT test_ai_review_audit_failure');}
     }finally{await new Promise(r=>srv.close(r));}
   });
 
