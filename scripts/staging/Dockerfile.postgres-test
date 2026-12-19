@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci && npm audit --audit-level=high
 COPY --chown=node:node . .
+RUN chown node:node /app
 ARG CANDIDATE_SHA
 ENV BFG_TEST_SHA=${CANDIDATE_SHA} BFG_ISOLATED_POSTGRES_TEST=1
 USER node
