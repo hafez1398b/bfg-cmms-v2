@@ -787,11 +787,11 @@
   function structureFormCritOptions(selected){return`<option value="">— انتخاب کنید —</option>${['A','B','C'].map(value=>`<option value="${value}" ${String(selected||'')===value?'selected':''}>${value}</option>`).join('')}`;}
   function structureInventoryChoices(state){
     const items=[...(E.structureInventoryResults||[])];
-    const linked=state.node&&state.node.inventoryItem;
+    const linked=E.structureInventorySelected || (state.node&&state.node.inventoryItem);
     if(linked&&String(linked.id)===String(state.values.inventoryItemId||'')&&!items.some(item=>String(item.id)===String(linked.id)))items.unshift(linked);
     const selected=String(state.values.inventoryItemId||'');
     return`<option value="">— بدون اتصال —</option>${items.map(item=>{
-      const label=`${item.code||'بدون کد'} — ${item.name||'بدون نام'} · موجودی واقعی: ${faText(item.available==null?0:item.available)} ${item.unit||''}`;
+      const label=`${item.code||'بدون کد'} — ${item.name||'بدون نام'}${item.partNumber?' · '+item.partNumber:''}${item.brand?' · '+item.brand:''}${item.model?' · '+item.model:''} · موجودی قابل‌دسترس: ${item.available==null?'نامشخص':faText(item.available)} ${item.unit||''}`;
       return`<option value="${escText(item.id)}" ${selected===String(item.id)?'selected':''}>${escText(label)}</option>`;
     }).join('')}`;
   }
@@ -800,7 +800,7 @@
     const id=`eqv2-structure-${field.id}`,required=field.required?' required aria-required="true"':'';
     if(field.kind==='inventory')return`<div class="eqv2-structure-field eqv2-structure-inventory-field">
       <label for="${id}-search">جستجوی قلم موجود (کد، نام، شماره فنی یا برند)</label>
-      <div class="eqv2-structure-inventory-search"><input id="${id}-search" type="search" data-structure-inventory-search placeholder="ابتدا قلم واقعی انبار را جستجو کنید…"><button type="button" class="btn btn-sm btn-ghost" data-structure-action="inventory-search">جستجو</button></div>
+      <div class="eqv2-structure-inventory-search"><input id="${id}-search" type="search" data-structure-inventory-search placeholder="نام، کد، شماره فنی، برند یا مدل…"><button type="button" class="btn btn-sm btn-ghost" data-structure-action="inventory-search">جستجو</button></div>
       <label for="${id}">اتصال اختیاری به قلم موجود</label><select id="${id}" data-structure-field="inventoryItemId">${structureInventoryChoices(state)}</select>
       <small data-inventory-results>اطلاعات مرجع انبار و موجودی فقط خوانده می‌شوند؛ این فرم قلم یا موجودی جدید نمی‌سازد.</small></div>`;
     if(field.kind==='select'){
@@ -873,13 +873,16 @@
       },
       input:event=>{
         const search=event.target&&event.target.closest&&event.target.closest('[data-structure-inventory-search]');
-        if(search&&root.contains(search)){clearTimeout(E.structureInventoryTimer);E.structureInventoryTimer=setTimeout(()=>structureDrawerSearchInventory(root),220);return;}
+        if(search&&root.contains(search)){clearTimeout(E.structureInventoryTimer);E.structureInventoryRequestId++;E.structureInventoryResults=[];structureDrawerRenderInventory(root);const notice=root.querySelector('[data-inventory-results]');if(notice)notice.textContent='در حال آماده‌سازی جستجو…';E.structureInventoryTimer=setTimeout(()=>structureDrawerSearchInventory(root),220);return;}
         const field=event.target&&event.target.closest&&event.target.closest('[data-structure-field]');
         if(field&&root.contains(field))structureDrawerController.setValues(structureDrawerCollectValues(root));
       },
       change:event=>{
         const field=event.target&&event.target.closest&&event.target.closest('[data-structure-field]');
-        if(field&&root.contains(field))structureDrawerController.setValues(structureDrawerCollectValues(root));
+        if(field&&root.contains(field)){
+          if(field.dataset.structureField==='inventoryItemId') E.structureInventorySelected=E.structureInventoryResults.find(item=>String(item.id)===String(field.value))||(E.structureInventorySelected&&String(E.structureInventorySelected.id)===String(field.value)?E.structureInventorySelected:null);
+          structureDrawerController.setValues(structureDrawerCollectValues(root));
+        }
         if(event.target&&event.target.id==='eqv2StructureParentChoice'){
           view.selectedParentId=event.target.value;
           const button=root.querySelector('[data-structure-action="parent-continue"]');if(button)button.disabled=!view.selectedParentId;
@@ -902,6 +905,12 @@
     if(document.documentElement&&document.documentElement.style)document.documentElement.style.overflow='hidden';
     const focus=root.querySelector('[data-autofocus]')||root.querySelector('.eqv2-structure-form input:not([type=hidden]),.eqv2-structure-form select,.eqv2-structure-form textarea,#eqv2StructureParentChoice');
     if(focus)focus.focus({preventScroll:true});
+    // R4117-P1: search an existing component automatically, but never link without selection.
+    const search=root.querySelector('[data-structure-inventory-search]');
+    if(search&&state.mode==='edit'){
+      const candidate=String(state.values.partNumber||state.values.name||'').trim();
+      if(candidate){search.value=candidate;void structureDrawerSearchInventory(root);}
+    }
   }
   function destroyStructureDrawerView({state}={}){
     const view=E.structureDrawerView;if(!view)return;
@@ -935,11 +944,11 @@
   async function structureDrawerSearchInventory(root){
     const query=String(root.querySelector('[data-structure-inventory-search]')?.value||'').trim();
     const requestId=E.structureInventoryRequestId=(Number(E.structureInventoryRequestId)||0)+1;
-    if(!query){E.structureInventoryResults=[];structureDrawerRenderInventory(root);return;}
+    if(!query){E.structureInventoryResults=[];structureDrawerRenderInventory(root);const notice=root.querySelector('[data-inventory-results]');if(notice)notice.textContent='برای جستجو نام یا کد کالا را وارد کنید.';return;}
     const result=root.querySelector('[data-inventory-results]');if(result)result.textContent='در حال جستجوی قلم موجود…';
     try{
       const response=await R().inventoryItems(query);
-      if(requestId!==E.structureInventoryRequestId||root!==E.structureDrawerView?.root)return;
+      if(requestId!==E.structureInventoryRequestId||root!==E.structureDrawerView?.root||query!==String(root.querySelector('[data-structure-inventory-search]')?.value||'').trim())return;
       E.structureInventoryResults=Array.isArray(response.data)?response.data:[];structureDrawerRenderInventory(root);
     }catch(error){
       if(requestId!==E.structureInventoryRequestId||root!==E.structureDrawerView?.root)return;
@@ -958,6 +967,7 @@
   function structureDrawerOpen(config={}){
     if(!structureDrawerController){toast('فرم مستقل ساختار تجهیز بارگذاری نشده است.',1);return;}
     E.structureInventoryResults=[];
+    E.structureInventorySelected=config.node?.inventoryItem||null;
     const rootEquipmentId=config.rootEquipmentId??((E.structure&&E.structure.rootId)||E.detailId||'');
     const parent=config.parent||null;
     const selectedParentId=config.selectedParentId??(parent&&parent.id!=null?String(parent.id):null);
@@ -1313,9 +1323,9 @@
   }
   function spareItemOptions(){
     const items=E.sparesItemResults||[];
-    if(!items.length)return'<option value="">قلمی یافت نشد؛ عبارت دیگری را جستجو کنید</option>';
+    if(!items.length)return'<option value="">— قلم واقعی انبار را جستجو کنید —</option>';
     return'<option value="">— انتخاب قلم واقعی —</option>'+items.map(item=>{
-      const label=`${item.code||'بدون کد'} — ${item.name||'بدون نام'} · موجودی قابل دسترس: ${faText(item.available==null?0:item.available)} ${item.unit||''}`;
+      const label=`${item.code||'بدون کد'} — ${item.name||'بدون نام'}${item.partNumber?' · '+item.partNumber:''}${item.brand?' · '+item.brand:''}${item.model?' · '+item.model:''} · موجودی قابل دسترس: ${item.available==null?'نامشخص':faText(item.available)} ${item.unit||''}`;
       return`<option value="${escText(item.id)}">${escText(label)}</option>`;
     }).join('');
   }
@@ -1332,9 +1342,9 @@
       ${targetField}
       ${isEdit?`<div class="field"><label>قلم انبار (غیرقابل تغییر)</label><input value="${escText((part.code||'')+' — '+(part.name||''))}" disabled></div>`:`
       <div class="field"><label>جستجوی قلم واقعی انبار *</label>
-        <div class="eqv2-spare-search"><input id="spareItemQuery" type="search" placeholder="کد، نام، شماره فنی یا برند…" onkeydown="if(event.key==='Enter'){event.preventDefault();eqv2SpareItemSearch()}"><button class="btn btn-sm btn-ghost" onclick="eqv2SpareItemSearch()" ${E.sparesSearching?'disabled':''}>جستجو</button></div>
+        <div class="eqv2-spare-search"><input id="spareItemQuery" type="search" placeholder="کد، نام، شماره فنی، برند یا مدل…" oninput="eqv2SpareQueueSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault();eqv2SpareItemSearch()}"><button class="btn btn-sm btn-ghost" onclick="eqv2SpareItemSearch()" ${E.sparesSearching?'disabled':''}>جستجو</button></div>
       </div>
-      <div class="field"><label>قلم یافت‌شده *</label><select id="spareItemSelect">${spareItemOptions()}</select><small>اتصال به قلم تکراری مجاز نیست؛ هر قلم یک اتصال فعال در پرونده دارد.</small></div>`}
+      <div class="field"><label>قلم یافت‌شده *</label><select id="spareItemSelect">${spareItemOptions()}</select><small id="spareItemStatus" aria-live="polite">برای اتصال، قلم را انتخاب و ثبت کنید.</small></div>`}
       <div class="field"><label>نوع اتصال *</label><select id="spareRelation">${spareRelationOptions(isEdit?part.relationType:'key-spare',editTargetId)}</select></div>
       <div class="field"><label>تعداد موردنیاز تجهیز</label><input id="spareQuantity" type="number" min="0" step="0.001" value="${isEdit&&part.quantityRequired!=null?escText(part.quantityRequired):''}" placeholder="خالی = ثبت نشده"></div>
       <div class="field"><label>ملاحظات</label><textarea id="spareNotes" rows="2" maxlength="2000">${isEdit&&part.notes?escText(part.notes):''}</textarea></div>
@@ -1352,9 +1362,17 @@
     const select=document.getElementById('spareTarget');
     const relation=document.getElementById('spareRelation');
     if(select&&relation)relation.innerHTML=spareRelationOptions(relation.value,select.value);
+    const query=document.getElementById('spareItemQuery');
+    const target=(E.spares?.targets||[]).find(item=>String(item.id)===String(select?.value));
+    if(query){
+      const node=target?.criticalAllowed?structureNodeById(target.id):null;
+      query.value=target?.criticalAllowed?String(node?.partNumber||target.name||target.code||''):'';
+      spareQueueSearch(0);
+    }
   }
   function spareAdd(){
     if(!E.spares||!E.spares.capabilities.create){toast('مجوز افزودن قطعه یدکی را ندارید.',1);return;}
+    clearTimeout(E.sparesSearchTimer);E.sparesSearchRequestId=(E.sparesSearchRequestId||0)+1;E.sparesSearching=false;
     E.sparesItemResults=[];
     spareFormModal('create',null);
   }
@@ -1364,16 +1382,31 @@
     if(!part){spareSay({message:'SPARE_LINK_NOT_FOUND'});return;}
     spareFormModal('edit',part);
   }
+  function spareQueueSearch(delay=220){
+    clearTimeout(E.sparesSearchTimer);E.sparesSearchRequestId=(E.sparesSearchRequestId||0)+1;
+    const select=document.getElementById('spareItemSelect'),notice=document.getElementById('spareItemStatus');
+    E.sparesItemResults=[];if(select)select.innerHTML=spareItemOptions();
+    if(notice)notice.textContent='در حال آماده‌سازی جستجو…';
+    E.sparesSearchTimer=setTimeout(()=>spareItemSearch(),delay);
+  }
   async function spareItemSearch(){
-    const query=String(document.getElementById('spareItemQuery')?.value||'').trim();
-    if(E.sparesSearching)return;
-    E.sparesSearching=true;
+    clearTimeout(E.sparesSearchTimer);
+    const input=document.getElementById('spareItemQuery'),select=document.getElementById('spareItemSelect'),notice=document.getElementById('spareItemStatus');
+    if(!input||!select||!notice)return;
+    const query=String(input.value||'').trim();
+    const requestId=E.sparesSearchRequestId=(E.sparesSearchRequestId||0)+1;
+    const current=()=>requestId===E.sparesSearchRequestId&&document.getElementById('spareItemQuery')===input&&String(input.value||'').trim()===query;
+    E.sparesItemResults=[];select.innerHTML=spareItemOptions();E.sparesSearching=false;
+    if(!query){notice.textContent='نام یا کد کالا را وارد کنید.';return;}
+    E.sparesSearching=true;notice.textContent='در حال جستجوی انبار…';
     try{
       const result=await R().inventoryItems(query);
+      if(!current())return;
       E.sparesItemResults=Array.isArray(result.data)?result.data:[];
-      const select=document.getElementById('spareItemSelect');
-      if(select)select.innerHTML=spareItemOptions();
-    }catch(error){spareSay(error);}finally{E.sparesSearching=false;}
+      select.innerHTML=spareItemOptions();
+      notice.textContent=E.sparesItemResults.length?`${faText(E.sparesItemResults.length)} نتیجه؛ قلم صحیح را انتخاب کنید.`:'قلمی یافت نشد؛ عبارت دیگری را امتحان کنید یا از مسیر رسمی انبار درخواست تعریف کالا بدهید.';
+    }catch(error){if(current()){notice.textContent='جستجوی انبار ناموفق بود؛ اتصال انجام نشده است.';spareSay(error);}}
+    finally{if(current())E.sparesSearching=false;}
   }
   function spareFormError(code){
     const node=document.getElementById('spareFormError');
@@ -2244,7 +2277,7 @@
   window.eqv2StructureClose=structureClosePanel;window.eqv2StructureCrumb=structureCrumbTo;window.eqv2StructureArchivedToggle=structureArchivedToggle;
   window.eqv2RefreshReviewedStructure=()=>refreshStructure({keepPanel:true}).catch(structureSay);
   window.eqv2StructureMoveSubmit=structureMoveSubmit;window.eqv2StructureCrossSearch=structureCrossSearch;
-  window.eqv2SpareAdd=spareAdd;window.eqv2SpareEdit=spareEdit;window.eqv2SpareItemSearch=spareItemSearch;window.eqv2SpareSubmit=spareSubmit;
+  window.eqv2SpareAdd=spareAdd;window.eqv2SpareEdit=spareEdit;window.eqv2SpareItemSearch=spareItemSearch;window.eqv2SpareQueueSearch=spareQueueSearch;window.eqv2SpareSubmit=spareSubmit;
   window.eqv2SpareArchive=spareArchive;window.eqv2SpareRestore=spareRestore;window.eqv2SparesArchivedToggle=sparesArchivedToggle;
   window.eqv2SpareTargetChanged=spareTargetChanged;
   window.eqv2SparesRefresh=()=>loadSpares(E.detailId).catch(spareSay);
