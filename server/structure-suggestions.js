@@ -144,16 +144,18 @@ async function searchInventoryItems({ pool, security, user, query, limit = 50 })
   const q = cleanText(query, 120);
   const values = [];
   const filters = ['i.deleted_at IS NULL'];
+  // R4117-P1: literal search supports Persian/Arabic letters and Persian/Arabic digits.
+  const fold = sql => `lower(translate(COALESCE(${sql},''),'يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','یک01234567890123456789'))`;
+  let orderBy = 'i.code,i.id';
   if (q) {
-    values.push(`%${q}%`);
+    values.push(q);
     const index = values.length;
-    filters.push(`(i.code ILIKE $${index} OR i.name ILIKE $${index}
-      OR COALESCE(i.ext->>'partNumber','') ILIKE $${index}
-      OR COALESCE(i.ext->>'brand','') ILIKE $${index}
-      OR COALESCE(i.ext->>'manufacturer','') ILIKE $${index}
-      OR COALESCE(i.ext->>'technicalSpecification','') ILIKE $${index})`);
+    const term = fold('$'+index+'::text');
+    const fields = ['i.code','i.name',"i.ext->>'partNumber'","i.ext->>'brand'","i.ext->>'manufacturer'","i.ext->>'model'","i.ext->>'technicalSpecification'"];
+    filters.push('('+fields.map(field => `strpos(${fold(field)},${term})>0`).join(' OR ')+')');
+    orderBy = `CASE WHEN ${fold('i.code')}=${term} THEN 0 WHEN ${fold("i.ext->>'partNumber'")}=${term} THEN 1 WHEN ${fold('i.name')}=${term} THEN 2 ELSE 3 END,i.code,i.id`;
   }
-  values.push(Math.min(Math.max(Number(limit) || 50, 1), 100));
+  values.push(Math.min(Math.max(Math.trunc(Number(limit) || 50), 1), 100));
   const { rows } = await pool.query(
     `SELECT i.id,i.code,i.name,i.unit,i.part_type,i.ext,
        COALESCE((SELECT SUM(CASE WHEN l.id IS NOT NULL AND w.id IS NOT NULL THEN b.on_hand-b.reserved ELSE 0 END)
@@ -166,13 +168,14 @@ async function searchInventoryItems({ pool, security, user, query, limit = 50 })
          ORDER BY receipt.created_at DESC,receipt.entry_no DESC LIMIT 1) AS last_purchase_at
      FROM items i
      WHERE ${filters.join(' AND ')}
-     ORDER BY i.code LIMIT $${values.length}`,
+     ORDER BY ${orderBy} LIMIT $${values.length}`,
     values
   );
   return rows.map(row => ({
     id: row.id, code: row.code, name: row.name, unit: row.unit, partType: row.part_type || null,
     brand: row.ext?.brand || row.ext?.manufacturer || null,
     partNumber: row.ext?.partNumber || null,
+    model: row.ext?.model || null,
     specification: row.ext?.technicalSpecification || null,
     available: Number(row.available) || 0,
     // Real receipt date from inventory_ledger, or null so the UI prints "ثبت نشده".
