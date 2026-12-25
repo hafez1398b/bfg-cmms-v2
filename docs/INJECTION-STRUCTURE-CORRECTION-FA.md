@@ -90,3 +90,27 @@ npm run correct:injection-structure -- --codes B1P01          # dry-run فقط �
 seed واقعی، شمارش گروه‌ها، استخراج شماره فنی (از جمله دو قلم با شمارهٔ مشترک
 ۵۰۲۹۱۴ که با کد ترتیبی از هم جدا می‌مانند)، اجرای دوبارۀ بدون ساخت تکراری،
 و rollback در صورت تعارض کد.
+
+## به‌روزرسانی: اول Audit زنده روی Preview (پاورشل)، بدون هیچ نوشتن
+
+Audit خواندنی 2026-12-25 روی اسنپ‌شات زنده نشان داد دادهٔ واقعی از seed جلوتر است:
+
+- **B1P01 در زنده ۱۵۹ گرهٔ ساختاری دارد**؛ اسکریپت قبلی این سند (مبتنی بر seed) روی آن درخت موازی می‌ساخت و **نباید اجرا شود**. برای محافظت، در `applyCorrection` گارد `STRUCTURE_CONFLICT_EXISTING_TREE` اضافه شد: اگر ریشه فرزند ساختاری خارج از پلن داشته باشد، تراکنش قبل از هر ساخت متوقف می‌شود.
+- **B1P02 در زنده صفر گره دارد** ولی رابطه‌های انبار و پلن‌های PM آن با seed متفاوت‌اند.
+
+ابزار جدید فقط‌خواندنی (SELECT + تراکنش READ ONLY) برای اجرای همان Audit روی دیتابیس واقعی Preview:
+
+```powershell
+# روی هاست ویندوز؛ اول مطمئن شوید .env به دیتابیس Preview (8082) اشاره می‌کند، نه Production (8080):
+powershell -ExecutionPolicy Bypass -File .\scripts\Audit-Injection-Preview.ps1 -ConfirmPreview
+```
+
+این اسکریپت: بدون `-ConfirmPreview` اجرا نمی‌شود ← سلامت `http://127.0.0.1:8082/api/health` را چک می‌کند ← `node scripts/audit-injection-live.js` را اجرا و گزارش JSON را در `backups\injection-live-audit-<timestamp>.json` می‌نویسد (شناسه/rowVersion واقعی، شمارش و زیرسیستم‌های ساختار، رابطه‌های قطعه با اقلام واقعی انبار شامل موجودی/حداقل و هویت‌های دوگانهٔ فارسی/ASCII، پلن‌های PM با وضعیت و فواصل، ابزارهای کالیبراسیون) ← تشخیص ساختار فقط‌خواندنی موجود را هم اجرا می‌کند.
+
+معادل مستقیم Node:
+
+```powershell
+node scripts/audit-injection-live.js --codes B1P01,B1P02 --out backups\injection-live-audit.json
+```
+
+ترتیب کار از این پس: **Audit پاورشل ← رفع موارد `NEEDS_CONFIRMATION` با انسان ← فقط در صورت تأیید، Apply مرحله‌ای روی Preview ‏8082**. هیچ‌یک از گام‌های Audit/تشخیص هیچ ردیفی را ایجاد یا تغییر نمی‌دهد.

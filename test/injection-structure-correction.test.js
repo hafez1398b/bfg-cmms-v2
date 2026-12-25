@@ -91,6 +91,12 @@ function fakeClient(initialRows = []) {
         const found = [...assets.values()].filter(row => row.code === params[0]);
         return { rows: found };
       }
+      if (text.includes('WHERE parent=$1')) {
+        const children = [...assets.values()]
+          .filter(row => String(row.parent) === String(params[0]) && !row.deleted_at)
+          .map(row => ({ code: row.code }));
+        return { rows: children };
+      }
       if (text.includes('INSERT INTO assets')) {
         const [id, parent, code, name, cls, status, , , , , ext, categoryId, sortOrder] =
           params;

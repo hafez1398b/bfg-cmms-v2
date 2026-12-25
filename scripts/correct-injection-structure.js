@@ -16,6 +16,11 @@
  *   depth 2  main-component   (one row per recorded key part)
  *
  * Safety contract:
+ * - AUDIT FIRST: run scripts/audit-injection-live.js (or the PowerShell
+ *   wrapper) against the live Preview database before any --apply. The
+ *   B1P01 live tree already exists in the real database (159 nodes), so
+ *   this script refuses to build a parallel tree over any root that
+ *   already has structure children outside this plan.
  * - Dry-run by default. Writes happen only with --apply plus a verified,
  *   fresh, local backup file (--backup <path>, same rules as update:apply).
  * - Idempotent: structure codes are deterministic (B1P01-HYD, B1P01-HYD-01…).
@@ -202,6 +207,22 @@ async function applyCorrection(client, roots, { actorId = 'system', actorName = 
         subsystemsCreated: 0, subsystemsReused: 0, componentsCreated: 0, componentsReused: 0,
         parentsBumped: new Set()
       };
+      // Existing-tree guard: a live dossier tree built by hand or by an
+      // earlier reviewed session (e.g. B1P01.01, B1P01.02, ...) must never
+      // gain a second, parallel tree from this seed-based plan. Only the
+      // exact subsystem codes of this plan may already hang under the root.
+      const { rows: existingChildren } = await client.query(
+        "SELECT code FROM assets WHERE parent=$1 AND type='eq' AND deleted_at IS NULL",
+        [plan.rootId]
+      );
+      const plannedSubsystemCodes = new Set(plan.subsystems.map(item => item.code.toUpperCase()));
+      const foreignChildren = existingChildren
+        .map(row => row.code).filter(Boolean)
+        .filter(code => !plannedSubsystemCodes.has(String(code).toUpperCase()));
+      if (foreignChildren.length) {
+        throw coded('STRUCTURE_CONFLICT_EXISTING_TREE',
+          `${plan.rootCode} already has structure children (${foreignChildren.slice(0, 5).join(', ')}) outside this plan; refusing to build a parallel tree — reconcile against the live tree instead`);
+      }
       for (const subsystem of plan.subsystems) {
         let subsystemId;
         const existingSub = await findByCode(client, subsystem.code);
