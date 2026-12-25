@@ -114,3 +114,24 @@ node scripts/audit-injection-live.js --codes B1P01,B1P02 --out backups\injection
 ```
 
 ترتیب کار از این پس: **Audit پاورشل ← رفع موارد `NEEDS_CONFIRMATION` با انسان ← فقط در صورت تأیید، Apply مرحله‌ای روی Preview ‏8082**. هیچ‌یک از گام‌های Audit/تشخیص هیچ ردیفی را ایجاد یا تغییر نمی‌دهد.
+
+## به‌روزرسانی: mapping نهایی B1P02 و اسکریپت Apply (Preview فقط)
+
+Audit مستقیم روی Preview 8082 (2026-12-25) با snapshot کاملاً منطبق بود (B1P01 ‏rowVersion=16 و 158 گرهٔ فعال زیر ریشه؛ B1P02 ‏rowVersion=2 و صفر گره). کاربر taxonomy زیر را برای B1P02 تأیید کرد و دو اصلاح قطعی داد: روغن هیدرولیک **ISO VG 68** و **یک پاورپک ۷۰ لیتری برای هر دستگاه** (مقدار ۶۰L در seed رد شد). توان موتور پمپ هیدرولیک نیز طبق اصلاح کاربر **۴٫۵kW** است (۷٫۵kW مرجع 28/28 و متن 405kW در seed رد شده‌اند) و مقدار «۲۷L» پمپ بدون سند سازنده به L/min تبدیل نمی‌شود.
+
+- **ساختار:** ۹ زیرسیستم و ۸۲ گره با کدهای `B1P02.01` تا `B1P02.09.01.02` (هیدرولیک هد، مدار پولیول، مدار ایزوسیانات، واحد هد، پنوماتیک، کنترل دما، برق و تابلو، اندازه‌گیری فرایند، شاسی). درخت B1P01 کپی نشده و هیچ گرهٔ نصب‌شدهٔ DHV1625 ساخته نمی‌شود؛ مدل/تعداد هد نصب‌شده روی پلاک تأیید می‌شود.
+- **قطعات حیاتی هد:** ۲۷ مرجع بحرانی نقشهٔ DUT در ۱۵ خانوادهٔ قلم انبار گروه‌بندی شدند. کنترل انبار روی Preview (جستجوی فارسی و انگلیسی) هیچ قلم موجودی برای این خانواده‌ها نیافت؛ هدهای کامل `502915` (موجودی ۳) و `502914` (موجودی ۸) و روغن `503349` (۲۰ لیتر؛ گرید ISO68 باید توسط انبار تأیید شود) موجودند. اقلام مفقود در Apply با کد خودکار برنامه (`SP-…`)، واحد «عدد» و حداقل موجودی ۱ ایجاد و به گره‌های هد به‌صورت key-spare لینک می‌شوند.
+
+اسکریپت `scripts/apply-b1p02-structure.js` این mapping را اجرا می‌کند: پیش‌فرض **dry-run فقط‌خواندنی**؛ `--apply` فقط با `--backup` تازه (گیت ۲۴ ساعتهٔ `update:apply`) و `--root-row-version` خوانده‌شده از dry-run، در یک تراکنش، ایدمپوتنت بر اساس کد گره و نام قلم، با گارد درخت خارجی. B1P01 و Production لمس نمی‌شوند و چیزی حذف نمی‌شود.
+
+ترتیب اجرا روی هاست ویندوز (فقط Preview ‏8082):
+
+```powershell
+docker cp .\scripts\apply-b1p02-structure.js bfg-r4110-preview-app:/app/scripts/apply-b1p02-structure.js
+docker cp .\bfg-preview-preapply.dump bfg-r4110-preview-app:/app/backups/bfg-preview-preapply.dump
+docker exec bfg-r4110-preview-app node scripts/apply-b1p02-structure.js
+docker exec bfg-r4110-preview-app node scripts/apply-b1p02-structure.js --apply --backup backups/bfg-preview-preapply.dump --root-row-version <عدد dry-run>
+docker exec bfg-r4110-preview-app node scripts/audit-injection-live.js --codes B1P02 --out backups/injection-live-audit-after-b1p02.json
+```
+
+پس از Apply: خروجی audit را با مقادیر قبل از Apply مقایسه کنید (۸۲ گره، ۱۵ قلم حیاتی جدید، روابط قطعات قبلی و PMها بدون تغییر). درخت B1P01 همچنان دست‌نخورده است و اسکریپت seed-محور قبلی برای هیچ‌یک از دو دستگاه نباید روی زنده اجرا شود.
