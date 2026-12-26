@@ -181,6 +181,21 @@ test('digit normalization handles Persian and Arabic item codes', () => {
   assert.equal(normalizeDigits('503349'), '503349');
 });
 
+test('applyPlan summary counters are declared outside the savepoint block (regression)', () => {
+  // The first Preview --apply failed with "renamed is not defined": the
+  // counter was declared inside the SAVEPOINT try block but read afterwards
+  // for the summary. The transaction rolled back safely; keep the guard.
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'mirror-b1p01-taxonomy.js'), 'utf8');
+  const savepointAt = src.indexOf("SAVEPOINT mirror_work");
+  assert.ok(savepointAt > 0, 'savepoint marker present');
+  for (const name of ['archived', 'archivedRenamed', 'created', 'remapped', 'instrumentsRemapped', 'renamed']) {
+    const declaredAt = src.indexOf(`let ${name} = 0;`);
+    assert.ok(declaredAt > 0 && declaredAt < savepointAt, `${name} must be declared before the savepoint block`);
+  }
+});
+
 test('CLI args: apply requires backup path and numeric root row version', () => {
   assert.deepEqual(parseArgs([]), { apply: false, backup: null, rootRowVersion: null });
   const args = parseArgs(['--apply', '--backup', 'backups/x.dump', '--root-row-version', '17']);

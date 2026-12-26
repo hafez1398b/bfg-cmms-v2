@@ -411,6 +411,7 @@ async function applyPlan(client, { expectedRootRowVersion = null } = {}) {
     let created = 0;
     let remapped = 0;
     let instrumentsRemapped = 0;
+    let renamed = 0;
     await client.query('SAVEPOINT mirror_work');
     try {
       if (plan.archives.length) {
@@ -466,7 +467,6 @@ async function applyPlan(client, { expectedRootRowVersion = null } = {}) {
         instrumentsRemapped += 1;
       }
 
-      let renamed = 0;
       if (plan.rename && plan.rename.action) {
         const { rowCount } = await client.query(RENAME_SQL, [
           HYDRAULIC_SUBSYSTEM_NEW_NAME, plan.rename.action.id, HYDRAULIC_SUBSYSTEM_OLD_NAME
