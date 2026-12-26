@@ -57,10 +57,25 @@ const AGITATOR_PARENTS = Object.freeze([
 ]);
 
 const CHILD_DEFS = Object.freeze([
-  Object.freeze({ suffix: '01', kind: 'motor', sortOrder: 1, nameTemplate: 'الکتروموتور همزن مخزن {tank}' }),
-  Object.freeze({ suffix: '02', kind: 'gearbox', sortOrder: 2, nameTemplate: 'گیربکس همزن مخزن {tank}' }),
-  Object.freeze({ suffix: '03', kind: 'shaft', sortOrder: 3, nameTemplate: 'شفت و پروانه همزن مخزن {tank}' })
+  Object.freeze({ suffix: '01', kind: 'motor', sortOrder: 1, componentType: 'الکتروموتور', nameTemplate: 'الکتروموتور همزن مخزن {tank}' }),
+  Object.freeze({ suffix: '02', kind: 'gearbox', sortOrder: 2, componentType: 'گیربکس', nameTemplate: 'گیربکس همزن مخزن {tank}' }),
+  Object.freeze({ suffix: '03', kind: 'shaft', sortOrder: 3, componentType: 'شفت و پروانه', nameTemplate: 'شفت و پروانه همزن مخزن {tank}' })
 ]);
+
+const PARENT_COMPONENT_TYPE = 'مجموعه محرک همزن (الکتروگیربکس)';
+
+// Honest technicalSpecification text: no confirmed plate data exists for the
+// agitators in any source, so the field states exactly that (same pattern as
+// the unconfirmed-accumulator node in the enrichment) instead of staying
+// blank in the UI form.
+function childSpec(kind, root, tankLabel) {
+  const base = {
+    motor: `الکتروموتور همزن مخزن ${tankLabel} — مشخصات پلاک (توان/دور/فریم) ثبت نشده است؛ نیازمند برداشت از پلاک. وجود الکتروگیربکس همزن روی مخازن توسط کاربر تأیید شده است (2026-12-26).`,
+    gearbox: `گیربکس همزن مخزن ${tankLabel} — نسبت دور و روغن گیربکس ثبت نشده است؛ نیازمند تطبیق با پلاک/سازنده.`,
+    shaft: `شفت و پروانه همزن مخزن ${tankLabel} — طول شفت، نوع پروانه و جنس قطعات در تماس با مواد ثبت نشده است؛ نیازمند اندازه‌گیری و ثبت در ورود داده فاز ۲.`
+  }[kind];
+  return root === 'B1P01' && kind !== 'shaft' ? `${base}\n${LEGACY_SEED_CANDIDATE_NOTE}` : base;
+}
 
 function coded(code, message) {
   return Object.assign(new Error(message || code), { code });
@@ -88,6 +103,8 @@ function buildChildNodes() {
         kind: def.kind,
         sortOrder: def.sortOrder,
         name: def.nameTemplate.replace('{tank}', parent.tankLabel),
+        componentType: def.componentType,
+        spec: childSpec(def.kind, parent.root, parent.tankLabel),
         note: childNote(def.kind, parent.root, parent.tankLabel)
       });
     }
@@ -100,6 +117,8 @@ function extForChild(node) {
     nodeKind: 'sub-component',
     structureKind: 'sub-component',
     source: SOURCE_TAG,
+    componentType: node.componentType,
+    technicalSpecification: node.spec,
     structureNotes: node.note
   };
 }
@@ -173,16 +192,19 @@ function buildSplitPlan({ parentsByCode, childrenByCode }) {
 
     const ext = extOf(parentRow);
     const notes = ext.structureNotes ? String(ext.structureNotes) : '';
+    const patch = {};
     if (!notes.includes(PARENT_MARKER)) {
+      patch.structureNotes = notes
+        ? `${notes}\n${parentNoteText(parent.parentCode, siblings.map(n => n.code))}`
+        : parentNoteText(parent.parentCode, siblings.map(n => n.code));
+    }
+    if (!ext.componentType) patch.componentType = PARENT_COMPONENT_TYPE;
+    if (Object.keys(patch).length) {
       parentNoteActions.push({
         code: parent.parentCode,
         id: parentRow.id || null,
         rowVersion: parentRow.row_version != null ? Number(parentRow.row_version) : null,
-        patch: {
-          structureNotes: notes
-            ? `${notes}\n${parentNoteText(parent.parentCode, siblings.map(n => n.code))}`
-            : parentNoteText(parent.parentCode, siblings.map(n => n.code))
-        }
+        patch
       });
     }
   }
@@ -437,7 +459,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  ROOTS, SOURCE_TAG, PARENT_MARKER, AGITATOR_PARENT_NAME,
-  AGITATOR_PARENTS, CHILD_DEFS, buildChildNodes, extForChild, parentNoteText,
+  ROOTS, SOURCE_TAG, PARENT_MARKER, AGITATOR_PARENT_NAME, PARENT_COMPONENT_TYPE,
+  AGITATOR_PARENTS, CHILD_DEFS, buildChildNodes, extForChild, childSpec, parentNoteText,
   buildSplitPlan, planTotals, collectPlan, applyPlan, parseArgs
 };

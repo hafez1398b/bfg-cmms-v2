@@ -5,9 +5,11 @@ const assert = require('node:assert/strict');
 
 const {
   PARENT_MARKER,
+  PARENT_COMPONENT_TYPE,
   AGITATOR_PARENT_NAME,
   AGITATOR_PARENTS,
   buildChildNodes,
+  extForChild,
   buildSplitPlan,
   planTotals,
   parseArgs
@@ -48,7 +50,11 @@ function childRow(node, parentCode) {
 function appliedMaps() {
   const { parentsByCode, childrenByCode } = freshMaps();
   for (const [code, row] of parentsByCode) {
-    row.ext = { ...row.ext, structureNotes: `${row.ext.structureNotes}\n${PARENT_MARKER} این گره تفکیک شد` };
+    row.ext = {
+      ...row.ext,
+      componentType: PARENT_COMPONENT_TYPE,
+      structureNotes: `${row.ext.structureNotes}\n${PARENT_MARKER} این گره تفکیک شد`
+    };
   }
   for (const node of buildChildNodes()) {
     childrenByCode.set(node.code, [childRow(node, node.parentCode)]);
@@ -89,6 +95,18 @@ test('fresh plan: 12 creates + 4 parent note actions, no conflicts', () => {
     assert.ok(action.patch.structureNotes.startsWith('گره آینه‌ای تاکسونومی B1P02'), 'existing note preserved first');
     assert.ok(action.patch.structureNotes.includes(PARENT_MARKER));
     assert.ok(action.patch.structureNotes.includes('.01.01.01') || action.patch.structureNotes.includes(`${action.code}.01`));
+    assert.equal(action.patch.componentType, PARENT_COMPONENT_TYPE, 'parent componentType filled (classification, not invented data)');
+  }
+  // Children carry honest form fields: componentType classification + an
+  // explicit "plate not recorded" specification (no invented ratings).
+  const expectedTypes = { motor: 'الکتروموتور', gearbox: 'گیربکس', shaft: 'شفت و پروانه' };
+  for (const node of buildChildNodes()) {
+    const ext = extForChild(node);
+    assert.equal(ext.componentType, expectedTypes[node.kind]);
+    assert.ok(ext.technicalSpecification.includes('ثبت نشده'), `${node.code} spec states plate data is unrecorded`);
+    assert.ok(!ext.technicalSpecification.includes('0.75') || node.root === 'B1P01', 'only B1P01 may reference the legacy seed candidate');
+    assert.equal(ext.brand, undefined, 'no invented brand');
+    assert.equal(ext.inventoryItemId, undefined, 'no invented stock link');
   }
   const totals = planTotals(plan);
   assert.equal(totals.alreadyApplied, false);
