@@ -65,6 +65,10 @@ test('confirmed values are encoded with sources; wrong seed values are corrected
   assert.match(byCode.get('B1P01.01.06.01').spec, /۲۸٫۱/, 'DMP28 catalog displacement');
   assert.match(byCode.get('B1P01.01.06').spec, /۲۵۰ bar/, 'DMP catalog operating pressure');
   assert.equal(byCode.get('B1P01.01.06.01').invCandidate, '502579', 'polyol pump warehouse candidate from seed records');
+  assert.match(byCode.get('B1P01.01.06.04').spec, /HSX1604282/, 'polyol pump motor type from nameplate');
+  assert.match(byCode.get('B1P01.01.06.04').spec, /۱۵kW/, 'polyol pump motor power from nameplate');
+  assert.match(byCode.get('B1P01.01.06.04').spec, /۱۴۶۰/, 'polyol pump motor rated speed from nameplate');
+  assert.equal(byCode.get('B1P01.01.06.04').brand, 'Hyosung', 'polyol pump motor brand from nameplate');
   assert.match(byCode.get('B1P01.01.06.02').note, /2024-03-15/, 'seal failure history recorded');
   assert.match(byCode.get('B1P01.01.03').spec, /D-411B/, 'polyol filter catalog element reference');
   assert.match(byCode.get('B1P01.03.02.02').spec, /۷۰ لیتر/);
