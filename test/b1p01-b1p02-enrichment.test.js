@@ -62,12 +62,17 @@ test('confirmed values are encoded with sources; wrong seed values are corrected
   assert.match(byCode.get('B1P01.03.01.01').spec, /PS 350 bar/, 'accumulator working pressure from stamping');
   assert.match(byCode.get('B1P02.01.09').spec, /DN12/, 'installed hydraulic hose size from hose writing');
   assert.match(byCode.get('B1P01.03.01.04').note, /3\/4|۳\/۴/, 'B1P01 hose node-name size conflict flagged');
+  assert.match(byCode.get('B1P01.01.06.01').spec, /۲۸٫۱/, 'DMP28 catalog displacement');
+  assert.match(byCode.get('B1P01.01.06').spec, /۲۵۰ bar/, 'DMP catalog operating pressure');
+  assert.equal(byCode.get('B1P01.01.06.01').invCandidate, '502579', 'polyol pump warehouse candidate from seed records');
+  assert.match(byCode.get('B1P01.01.06.02').note, /2024-03-15/, 'seal failure history recorded');
+  assert.match(byCode.get('B1P01.01.03').spec, /D-411B/, 'polyol filter catalog element reference');
   assert.match(byCode.get('B1P01.03.02.02').spec, /۷۰ لیتر/);
   assert.match(byCode.get('B1P02.01.02.01').spec, /ISO VG 68/);
   assert.match(byCode.get('B1P01.01.07').spec, /DHV1218-2K/);
   assert.match(byCode.get('B1P02.04.01').spec, /DHV1625-2K/);
   assert.match(byCode.get('B1P02.04.01').note, /MAMIX 12\/28-DV1218/, 'B1P02 model-name mismatch stays visible');
-  assert.match(byCode.get('B1P01.01.06').spec, /۱۶ لیتری/, '16-litre dosing row recorded');
+  assert.match(byCode.get('B1P01.01.06').note, /ردیف ۱۶/, '16-litre dosing row recorded in note');
   assert.ok(!NODE_ENRICHMENTS.some(t => /۷\.۵kW درست|22L\/min درست/.test(t.spec || '')));
 });
 
