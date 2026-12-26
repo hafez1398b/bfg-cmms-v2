@@ -48,9 +48,16 @@ test('enrichment data integrity: unique targets, valid roots, instrument counts 
 test('confirmed values are encoded with sources; wrong seed values are corrected, not asserted', () => {
   const byCode = new Map(NODE_ENRICHMENTS.map(t => [t.code, t]));
   assert.match(byCode.get('B1P01.03.02.01').renameFrom, /7\.5KW/);
-  assert.match(byCode.get('B1P01.03.02.01').renameTo, /۴\.۵kW/);
+  assert.match(byCode.get('B1P01.03.02.01').renameTo, /۵\.۵kW پلاک/);
   assert.match(byCode.get('B1P01.03.02.01').spec, /۲۷ لیتر بر دقیقه/);
-  assert.match(byCode.get('B1P02.01.01.01').spec, /۴\.۵ kW/);
+  assert.match(byCode.get('B1P02.01.01.01').spec, /Hydro-Tek/);
+  assert.match(byCode.get('B1P02.01.01.01').spec, /۵\.۵ kW/, 'nameplate power recorded');
+  assert.match(byCode.get('B1P02.01.01.01').note, /تعارض/, 'conflict with earlier 4.5kW confirmation stays flagged');
+  assert.equal(byCode.get('B1P02.01.01.01').brand, 'Hydro-Tek');
+  assert.match(byCode.get('B1P02.01.06').spec, /4WE 10 G-33\/CG24N9Z4/, 'directional valve plate model');
+  assert.match(byCode.get('B1P01.03.02.04').spec, /SMP-08-25μ/, 'return filter plate model');
+  assert.match(byCode.get('B1P02.01.08').spec, /SL115/, 'B1P02 cooler clamp from photo audit');
+  assert.match(byCode.get('B1P01.03.02').spec, /DJC/, 'B1P01 cooler identified from photo audit');
   assert.match(byCode.get('B1P01.03.02.02').spec, /۷۰ لیتر/);
   assert.match(byCode.get('B1P02.01.02.01').spec, /ISO VG 68/);
   assert.match(byCode.get('B1P01.01.07').spec, /DHV1218-2K/);
@@ -67,7 +74,7 @@ test('buildNodeActions fills empty fields, renames the wrong pump name once, and
   assert.equal(first.conflicts.length, 0);
   assert.equal(first.actions.length, NODE_ENRICHMENTS.length, 'every target needs exactly one action on blank rows');
   const rename = first.actions.find(a => a.code === 'B1P01.03.02.01');
-  assert.equal(rename.renameTo, 'پمپ هیدرولیک ۲۷L/min (۴.۵kW)');
+  assert.equal(rename.renameTo, 'پمپ هیدرولیک ۲۷L/min (۵.۵kW پلاک)');
   // Simulate applying the patches, then re-plan: must be a no-op.
   for (const action of first.actions) {
     const row = nodes.get(action.code);
@@ -103,7 +110,7 @@ test('root actions fix the wrong seed keyParts strings and append master notes o
   assert.equal(first.actions.length, 2);
   for (const action of first.actions) {
     assert.ok(action.patch.keyParts.includes('پک هیدرولیک ۷۰L'));
-    assert.ok(action.patch.keyParts.includes('الکتروموتور ۴.۵kW'));
+    assert.ok(action.patch.keyParts.includes('الکتروموتور ۵.۵kW (پلاک Hydro-Tek)'));
     assert.ok(!action.patch.keyParts.some(v => /۶۰L|۴۰۵kW/.test(v)));
     assert.match(action.patch.masterNotes, new RegExp(MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     Object.assign(roots.get(action.root).ext, action.patch);
