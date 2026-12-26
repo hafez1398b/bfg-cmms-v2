@@ -36,6 +36,22 @@ const legacyRelations = [
 
 const oldHydraulicNode = { id: 'b1p02-sub-hyd', name: HYDRAULIC_SUBSYSTEM_OLD_NAME };
 
+const legacyInstruments = [
+  { id: 'ins-1', code: 'CAL-B1P01.02.01.01', name: 'PT100 پنج‌سانت', assetId: 'old-pt100' },
+  { id: 'ins-2', code: 'CAL-B1P01.02.01.02', name: 'PT100 سی‌سانت', assetId: 'old-pt100' },
+  { id: 'ins-3', code: 'FC-008', name: 'PT100 تکمیلی', assetId: 'old-pt100' },
+  { id: 'ins-4', code: 'FC-009', name: 'PT100 تکمیلی', assetId: 'old-pt100' },
+  { id: 'ins-5', code: 'CAL-B1P01.01.09.01', name: 'ترانسمیتر', assetId: 'old-flow' },
+  { id: 'ins-6', code: 'CAL-B1P01.05.02.01', name: 'گیج', assetId: 'old-gauges' },
+  { id: 'ins-7', code: 'CAL-B1P01.05.02.02', name: 'ترانسمیتر', assetId: 'old-gauges' },
+  { id: 'ins-8', code: 'FC-027', name: 'فشارسنج MDI', assetId: 'old-gauges' },
+  { id: 'ins-9', code: 'FC-028', name: 'فشارسنج Poly', assetId: 'old-gauges' },
+  { id: 'ins-10', code: 'FC-029', name: 'فشارسنج ISO', assetId: 'old-gauges' },
+  { id: 'ins-11', code: 'FC-030', name: 'فشارسنج بالا', assetId: 'old-gauges' },
+  { id: 'ins-12', code: 'FC-031', name: 'فشارسنج بالا', assetId: 'old-gauges' },
+  { id: 'ins-13', code: 'CAL-B1P01.04.02.02', name: 'گیج فشار', assetId: 'old-air' }
+];
+
 test('target nodes mirror B1P02 exactly except the hydraulic subsystem rename', () => {
   const targets = buildTargetNodes();
   assert.equal(targets.length, 82);
@@ -59,7 +75,8 @@ test('target nodes mirror B1P02 exactly except the hydraulic subsystem rename', 
 
 test('full plan archives legacy, creates the mirror, remaps spares and renames B1P02.01', () => {
   const plan = buildMirrorPlan({
-    activeNodes: legacyNodes, relations: legacyRelations, b1p02HydraulicNode: oldHydraulicNode
+    activeNodes: legacyNodes, relations: legacyRelations,
+    instruments: legacyInstruments, b1p02HydraulicNode: oldHydraulicNode
   });
   assert.equal(plan.state, 'full');
   assert.equal(plan.creates.length, 82);
@@ -69,10 +86,38 @@ test('full plan archives legacy, creates the mirror, remaps spares and renames B
   assert.deepEqual(plan.missingRelations, []);
   assert.equal(plan.rename.action.to, HYDRAULIC_SUBSYSTEM_NEW_NAME);
   assert.deepEqual(plan.conflicts, []);
+  // Archived codes must be suffixed: assets.code is globally UNIQUE.
+  assert.equal(plan.archivedRenames.length, legacyNodes.length);
+  assert.ok(plan.archivedRenames.every(r => r.toCode === `${r.fromCode}-old`));
+  // Instruments attached to legacy nodes move by explicit per-code mapping.
+  assert.equal(plan.instrumentRemaps.length, 13);
+  assert.equal(plan.instrumentRemaps.find(r => r.instrumentCode === 'CAL-B1P01.01.09.01').toNodeCode, 'B1P01.08.01');
+  assert.equal(plan.instrumentRemaps.find(r => r.instrumentCode === 'FC-027').toNodeCode, 'B1P01.03.06');
+  assert.equal(plan.instrumentRemaps.find(r => r.instrumentCode === 'FC-008').toNodeCode, 'B1P01.03.01.03');
   const totals = planTotals(plan);
   assert.equal(totals.creates, 82);
   assert.equal(totals.remaps, 4);
+  assert.equal(totals.instrumentRemaps, 13);
   assert.equal(totals.renamePending, true);
+});
+
+test('archived code suffix collision and unmapped instrument attachment conflict', () => {
+  const colliding = buildMirrorPlan({
+    activeNodes: legacyNodes,
+    relations: legacyRelations,
+    instruments: legacyInstruments,
+    b1p02HydraulicNode: oldHydraulicNode,
+    existingCodes: [...legacyNodes.map(n => n.code), 'B1P01.01-old']
+  });
+  assert.ok(colliding.conflicts.some(c => c.code === 'ARCHIVED_CODE_SUFFIX_COLLISION'));
+
+  const unmapped = buildMirrorPlan({
+    activeNodes: legacyNodes,
+    relations: legacyRelations,
+    instruments: [...legacyInstruments, { id: 'ins-x', code: 'XX-UNKNOWN', name: '؟', assetId: 'old-x' }],
+    b1p02HydraulicNode: oldHydraulicNode
+  });
+  assert.ok(unmapped.conflicts.some(c => c.code === 'INSTRUMENT_ATTACHMENT_UNMAPPED'));
 });
 
 test('already-applied state is a no-op (idempotent re-run)', () => {
@@ -81,6 +126,7 @@ test('already-applied state is a no-op (idempotent re-run)', () => {
   const plan = buildMirrorPlan({
     activeNodes,
     relations: [],
+    instruments: [{ id: 'ins-m', code: 'FC-008', name: 'PT100', assetId: 'new-B1P01.03.01.03' }],
     b1p02HydraulicNode: { id: 'b1p02-sub-hyd', name: HYDRAULIC_SUBSYSTEM_NEW_NAME }
   });
   assert.equal(plan.state, 'already-applied');

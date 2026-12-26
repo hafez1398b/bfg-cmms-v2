@@ -10,12 +10,16 @@
  * How it works (one transaction, backup-gated, dry-run by default):
  * - The legacy B1P01 tree (159 active nodes, codes colliding with different
  *   meanings) is soft-archived (deleted_at set; rows are NOT deleted, so
- *   enriched specs/notes stay recoverable on the archived rows).
+ *   enriched specs/notes stay recoverable on the archived rows). Because
+ *   assets.code has a global UNIQUE index (found in the first Preview
+ *   dry-run), archived codes are suffixed with "-old" in the same
+ *   transaction before the mirror inserts reuse the plain codes.
  * - The 82-node mirror tree is inserted under the B1P01 root.
  * - The four node-attached spare relations of B1P01 are re-pointed to their
- *   mirror equivalents (oil, hydraulic pump, both accumulators). Root- and
- *   equipment-level data is untouched: PM plans and calibration instruments
- *   live at asset level (no node FK), history/requests likewise.
+ *   mirror equivalents (oil, hydraulic pump, both accumulators), and every
+ *   calibration instrument attached to a legacy node (instruments.asset_id
+ *   is a structure-node id) is re-pointed by explicit per-code mapping.
+ *   PM plans and history/requests live at equipment level and are untouched.
  * - B1P02.01 is renamed (guarded by its exact current name).
  *
  * Explicitly NOT in phase 1 (deferred to the phase-2 precise-data import):
@@ -43,6 +47,31 @@ const HYDRAULIC_SUBSYSTEM_OLD_NAME = 'هیدرولیک هد';
 const HYDRAULIC_SUBSYSTEM_NEW_NAME = 'سیستم هیدرولیک و پاورپک';
 const SOURCE_TAG = 'b1p01-taxonomy-mirror-2026-12-26';
 const MIRROR_NOTE = 'گره آینه‌ای تاکسونومی B1P02 — همسان‌سازی ساختار دستگاه ۱ با دستگاه ۲ (فاز ۱: بیس ساختار؛ جزئیات داده در فاز ۲)';
+
+const ARCHIVED_CODE_SUFFIX = '-old';
+
+// Calibration instruments attached to legacy B1P01 nodes, by instrument code.
+// instruments.asset_id is a structure-node id, so archiving the legacy tree
+// would orphan these unless re-pointed. Assignments follow the enrichment
+// circuit mapping (MDI/ISO -> iso pressure node, Poly -> polyol node,
+// PT100 probes split the existing pair / created pair across the two tank
+// PT100 nodes); phase 2 may correct individual assignments — the instrument
+// codes/identities themselves never change here.
+const INSTRUMENT_REMAPS_BY_CODE = Object.freeze({
+  'CAL-B1P01.02.01.01': 'B1P01.02.01.03',
+  'CAL-B1P01.02.01.02': 'B1P01.02.01.03',
+  'FC-008': 'B1P01.03.01.03',
+  'FC-009': 'B1P01.03.01.03',
+  'CAL-B1P01.01.09.01': 'B1P01.08.01',
+  'CAL-B1P01.05.02.01': 'B1P01.01.10',
+  'CAL-B1P01.05.02.02': 'B1P01.02.06',
+  'FC-027': 'B1P01.03.06',
+  'FC-028': 'B1P01.02.06',
+  'FC-029': 'B1P01.03.06',
+  'FC-030': 'B1P01.02.06',
+  'FC-031': 'B1P01.03.06',
+  'CAL-B1P01.04.02.02': 'B1P01.05.01'
+});
 
 // Node-attached spare relations that must move to mirror equivalents.
 // Item codes are matched digit-normalized (Persian/ASCII variants exist).
@@ -108,8 +137,14 @@ function isActiveNode(row) {
 
 // Pure planner. activeNodes: live B1P01 descendant rows (deleted_at null).
 // relations: [{assetId,nodeCode,itemId,itemCode}] for the B1P01 tree (+root).
+// instruments: [{id,code,name,assetId}] attached anywhere in the B1P01 tree.
+// existingCodes: all codes already present under the B1P01 root (incl.
+// archived rows) — used to prove the "-old" suffix cannot collide.
 // b1p02HydraulicNode: {id,name} of B1P02.01 or null.
-function buildMirrorPlan({ activeNodes = [], relations = [], b1p02HydraulicNode = null } = {}) {
+function buildMirrorPlan({
+  activeNodes = [], relations = [], instruments = [],
+  b1p02HydraulicNode = null, existingCodes = null
+} = {}) {
   const targets = buildTargetNodes();
   const targetByCode = new Map(targets.map(n => [n.code, n]));
   const conflicts = [];
@@ -125,6 +160,7 @@ function buildMirrorPlan({ activeNodes = [], relations = [], b1p02HydraulicNode 
   let state;
   let creates = [];
   let archives = [];
+  let archivedRenames = [];
   if (mirrorMatches.length === targets.length && legacy.length === 0) {
     state = 'already-applied';
   } else if (mirrorMatches.length > 0) {
@@ -137,6 +173,20 @@ function buildMirrorPlan({ activeNodes = [], relations = [], b1p02HydraulicNode 
     state = 'full';
     creates = targets;
     archives = legacy;
+    // assets.code is globally UNIQUE (even archived rows hold their code),
+    // so archived legacy codes are suffixed before mirror inserts run.
+    const taken = new Set(existingCodes || activeNodes.map(r => r.code));
+    for (const target of targets) taken.add(target.code);
+    for (const row of legacy) {
+      const toCode = `${row.code}${ARCHIVED_CODE_SUFFIX}`;
+      if (taken.has(toCode)) {
+        conflicts.push({
+          code: 'ARCHIVED_CODE_SUFFIX_COLLISION',
+          message: `archived code ${toCode} (from ${row.code}) already exists; refusing to rename`
+        });
+      }
+      archivedRenames.push({ id: row.id, fromCode: row.code, toCode });
+    }
   }
 
   // Spare-relation remaps (only meaningful before archiving).
@@ -174,6 +224,27 @@ function buildMirrorPlan({ activeNodes = [], relations = [], b1p02HydraulicNode 
     }
   }
 
+  // Instrument re-pointing (instruments.asset_id is a structure-node id).
+  const instrumentRemaps = [];
+  if (state === 'full') {
+    for (const instrument of instruments) {
+      const toNodeCode = INSTRUMENT_REMAPS_BY_CODE[instrument.code];
+      if (!toNodeCode) {
+        conflicts.push({
+          code: 'INSTRUMENT_ATTACHMENT_UNMAPPED',
+          message: `instrument ${instrument.code} is attached to a legacy node but has no mirror mapping; refusing to orphan it`
+        });
+        continue;
+      }
+      instrumentRemaps.push({
+        instrumentId: instrument.id,
+        instrumentCode: instrument.code,
+        fromNodeId: instrument.assetId,
+        toNodeCode
+      });
+    }
+  }
+
   // B1P02 hydraulic subsystem rename.
   let rename = null;
   if (!b1p02HydraulicNode) {
@@ -195,14 +266,19 @@ function buildMirrorPlan({ activeNodes = [], relations = [], b1p02HydraulicNode 
     });
   }
 
-  return { state, targets, creates, archives, remaps, missingRelations, rename, conflicts };
+  return {
+    state, targets, creates, archives, archivedRenames,
+    remaps, missingRelations, instrumentRemaps, rename, conflicts
+  };
 }
 
 function planTotals(plan) {
   return {
     creates: (plan.creates || []).length,
     archives: (plan.archives || []).length,
+    archivedRenames: (plan.archivedRenames || []).length,
     remaps: (plan.remaps || []).length,
+    instrumentRemaps: (plan.instrumentRemaps || []).length,
     missingRelations: (plan.missingRelations || []).length,
     renamePending: Boolean(plan.rename && plan.rename.action),
     conflicts: (plan.conflicts || []).length
@@ -237,7 +313,8 @@ const RELATIONS_SQL =
      JOIN items i ON i.id=r.item_id
     WHERE r.asset_id = ANY($1::text[])`;
 const PM_COUNT_SQL = 'SELECT count(*)::int total FROM pm_plans WHERE asset_id=$1 AND deleted_at IS NULL';
-const INSTRUMENT_COUNT_SQL = 'SELECT count(*)::int total FROM instruments WHERE asset_id=$1';
+const INSTRUMENTS_SQL =
+  `SELECT id,code,name,asset_id FROM instruments WHERE asset_id = ANY($1::text[]) ORDER BY code`;
 const UNIQUE_INDEX_SQL =
   `SELECT indexdef FROM pg_indexes WHERE tablename='assets' AND indexdef ILIKE '%unique%'`;
 const INSERT_NODE_SQL =
@@ -248,7 +325,12 @@ const ARCHIVE_SQL =
   `UPDATE assets SET deleted_at=now(), is_active=false, updated_at=now(),
       row_version=COALESCE(row_version,1)+1
     WHERE id = ANY($1::text[]) AND deleted_at IS NULL`;
+const ARCHIVED_CODE_RENAME_SQL =
+  `UPDATE assets SET code = code || $1, updated_at=now() WHERE id = ANY($2::text[]) AND deleted_at IS NOT NULL`;
 const REMAP_SQL = 'UPDATE asset_spare_parts SET asset_id=$1 WHERE asset_id=$2 AND item_id=$3';
+const REMAP_INSTRUMENT_SQL = 'UPDATE instruments SET asset_id=$1 WHERE id=$2 AND asset_id=$3';
+const ORPHAN_INSTRUMENTS_SQL =
+  'SELECT count(*)::int total FROM instruments WHERE asset_id = ANY($1::text[])';
 const RENAME_SQL =
   `UPDATE assets SET name=$1, updated_at=now(), row_version=COALESCE(row_version,1)+1
     WHERE id=$2 AND name=$3`;
@@ -275,12 +357,21 @@ async function collectPlan(client) {
   const { rows: hydRows } = await client.query(HYDRAULIC_NODE_SQL, [HYDRAULIC_SUBSYSTEM_CODE]);
   const b1p02HydraulicNode = hydRows[0] ? { id: hydRows[0].id, name: hydRows[0].name } : null;
   const { rows: pmRows } = await client.query(PM_COUNT_SQL, [rootB1.id]);
-  const { rows: instRows } = await client.query(INSTRUMENT_COUNT_SQL, [rootB1.id]);
+  const { rows: instRows } = await client.query(INSTRUMENTS_SQL, [allIds]);
+  const instruments = instRows.map(r => ({
+    id: r.id, code: r.code, name: r.name, assetId: r.asset_id
+  }));
   const { rows: idxRows } = await client.query(UNIQUE_INDEX_SQL);
   const uniqueCodeIndexes = idxRows.map(r => r.indexdef).filter(d => /code/i.test(d));
   const enrichedArchivedToBe = activeNodes.filter(r =>
     r.ext && typeof r.ext === 'object' && r.ext.technicalSpecification).length;
-  const plan = buildMirrorPlan({ activeNodes, relations, b1p02HydraulicNode });
+  const plan = buildMirrorPlan({
+    activeNodes,
+    relations,
+    instruments,
+    b1p02HydraulicNode,
+    existingCodes: descendants.map(r => r.code)
+  });
   return {
     roots: {
       B1P01: { id: rootB1.id, rowVersion: Number(rootB1.row_version), categoryId: rootB1.category_id },
@@ -288,7 +379,7 @@ async function collectPlan(client) {
     },
     archivedBefore: archivedCount,
     pmCount: pmRows[0] ? pmRows[0].total : 0,
-    instrumentCount: instRows[0] ? instRows[0].total : 0,
+    instrumentCount: instruments.length,
     uniqueCodeIndexes,
     enrichedActiveNodes: enrichedArchivedToBe,
     plan,
@@ -316,8 +407,10 @@ async function applyPlan(client, { expectedRootRowVersion = null } = {}) {
     }
 
     let archived = 0;
+    let archivedRenamed = 0;
     let created = 0;
     let remapped = 0;
+    let instrumentsRemapped = 0;
     await client.query('SAVEPOINT mirror_work');
     try {
       if (plan.archives.length) {
@@ -325,6 +418,18 @@ async function applyPlan(client, { expectedRootRowVersion = null } = {}) {
         archived = rowCount || 0;
         if (archived !== plan.archives.length) {
           throw coded('ARCHIVE_COUNT_MISMATCH', `archived ${archived} of ${plan.archives.length} legacy nodes`);
+        }
+      }
+      // assets.code is globally UNIQUE, so archived codes must be suffixed
+      // before the mirror inserts below reuse the plain codes.
+      if (plan.archivedRenames && plan.archivedRenames.length) {
+        const { rowCount } = await client.query(ARCHIVED_CODE_RENAME_SQL, [
+          ARCHIVED_CODE_SUFFIX, plan.archivedRenames.map(r => r.id)
+        ]);
+        archivedRenamed = rowCount || 0;
+        if (archivedRenamed !== plan.archivedRenames.length) {
+          throw coded('ARCHIVED_CODE_RENAME_MISMATCH',
+            `renamed ${archivedRenamed} of ${plan.archivedRenames.length} archived codes`);
         }
       }
 
@@ -348,6 +453,17 @@ async function applyPlan(client, { expectedRootRowVersion = null } = {}) {
           throw coded('REMAP_FAILED', `${remap.label}: expected 1 relation moved from ${remap.fromNodeCode}, got ${rowCount}`);
         }
         remapped += 1;
+      }
+
+      for (const remap of plan.instrumentRemaps || []) {
+        const targetId = idByCode.get(remap.toNodeCode);
+        if (!targetId) throw coded('INSTRUMENT_REMAP_TARGET_UNRESOLVED', `${remap.toNodeCode} not created`);
+        const { rowCount } = await client.query(REMAP_INSTRUMENT_SQL, [targetId, remap.instrumentId, remap.fromNodeId]);
+        if (rowCount !== 1) {
+          throw coded('INSTRUMENT_REMAP_FAILED',
+            `${remap.instrumentCode}: expected 1 instrument moved, got ${rowCount}`);
+        }
+        instrumentsRemapped += 1;
       }
 
       let renamed = 0;
@@ -376,10 +492,17 @@ async function applyPlan(client, { expectedRootRowVersion = null } = {}) {
       throw coded('VERIFY_FAILED',
         `${TARGET_ROOT} active descendants after mirror: ${counted[0].total}, expected ${expectedActive}`);
     }
+    if (plan.archives.length) {
+      const { rows: orphans } = await client.query(ORPHAN_INSTRUMENTS_SQL, [plan.archives.map(r => r.id)]);
+      if (orphans[0].total !== 0) {
+        throw coded('VERIFY_FAILED',
+          `${orphans[0].total} instrument(s) still attached to archived legacy nodes`);
+      }
+    }
 
     const summary = {
       rootRowVersionBefore: Number(root.row_version),
-      archived, created, remapped, renamed,
+      archived, archivedRenamed, created, remapped, instrumentsRemapped, renamed,
       missingRelations: plan.missingRelations
     };
     await client.query(
@@ -457,7 +580,7 @@ async function main() {
         const { plan, totals } = collected;
         console.log(`DRY-RUN taxonomy mirror: B1P01 rowVersion=${collected.roots.B1P01.rowVersion} B1P02 rowVersion=${collected.roots.B1P02.rowVersion}`);
         console.log(`  state: ${plan.state}; legacy nodes to archive: ${totals.archives}; mirror nodes to create: ${totals.creates}`);
-        console.log(`  spare relations to remap: ${totals.remaps}${totals.missingRelations ? ` (missing: ${plan.missingRelations.join(', ')})` : ''}`);
+        console.log(`  spare relations to remap: ${totals.remaps}${totals.missingRelations ? ` (missing: ${plan.missingRelations.join(', ')})` : ''}; instruments to remap: ${totals.instrumentRemaps}; archived codes to suffix (-old): ${totals.archivedRenames}`);
         console.log(`  B1P02.01 rename: ${plan.rename && plan.rename.action ? `${plan.rename.action.from} -> ${plan.rename.action.to}` : 'none (already renamed or unavailable)'}`);
         console.log(`  asset-level data kept: PM plans=${collected.pmCount}, instruments=${collected.instrumentCount}; enriched legacy nodes to archive (specs stay on archived rows): ${collected.enrichedActiveNodes}; already-archived before: ${collected.archivedBefore}`);
         if (collected.uniqueCodeIndexes.length) {
@@ -466,6 +589,9 @@ async function main() {
         for (const node of plan.creates) console.log(`    + ${node.code} [${node.kind}] ${node.name}`);
         for (const remap of plan.remaps) {
           console.log(`    ~ spare ${remap.label} (${remap.itemCode}) ${remap.fromNodeCode} -> ${remap.toNodeCode}`);
+        }
+        for (const remap of plan.instrumentRemaps || []) {
+          console.log(`    ~ instrument ${remap.instrumentCode} -> ${remap.toNodeCode}`);
         }
         if (plan.archives.length) {
           console.log(`    archive sample: ${plan.archives.slice(0, 5).map(r => r.code).join(', ')}${plan.archives.length > 5 ? ` … (+${plan.archives.length - 5})` : ''}`);
@@ -478,7 +604,7 @@ async function main() {
       return;
     }
     const summary = await applyPlan(client, { expectedRootRowVersion: args.rootRowVersion });
-    console.log(`APPLIED taxonomy mirror: archived ${summary.archived} legacy nodes, created ${summary.created} mirror nodes, remapped ${summary.remapped} spare relations, renamed ${summary.renamed} subsystem(s)`);
+    console.log(`APPLIED taxonomy mirror: archived ${summary.archived} legacy nodes (${summary.archivedRenamed} codes suffixed), created ${summary.created} mirror nodes, remapped ${summary.remapped} spare relations, remapped ${summary.instrumentsRemapped} instruments, renamed ${summary.renamed} subsystem(s)`);
     console.log('VERIFY: re-run the dry-run (expect state already-applied, 0 creates/archives) and scripts/audit-injection-live.js --codes B1P01,B1P02.');
   } finally {
     client.release();
@@ -496,7 +622,7 @@ if (require.main === module) {
 module.exports = {
   TARGET_ROOT, SOURCE_ROOT,
   HYDRAULIC_SUBSYSTEM_CODE, HYDRAULIC_SUBSYSTEM_OLD_NAME, HYDRAULIC_SUBSYSTEM_NEW_NAME,
-  SPARE_REMAPS, MIRROR_NOTE,
+  SPARE_REMAPS, INSTRUMENT_REMAPS_BY_CODE, ARCHIVED_CODE_SUFFIX, MIRROR_NOTE,
   buildTargetNodes, buildMirrorPlan, planTotals, normalizeDigits,
   collectPlan, applyPlan, parseArgs, extForMirror
 };
