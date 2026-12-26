@@ -58,6 +58,10 @@ test('confirmed values are encoded with sources; wrong seed values are corrected
   assert.match(byCode.get('B1P01.03.02.04').spec, /SMP-08-25μ/, 'return filter plate model');
   assert.match(byCode.get('B1P02.01.08').spec, /SL115/, 'B1P02 cooler clamp from photo audit');
   assert.match(byCode.get('B1P01.03.02').spec, /DJC/, 'B1P01 cooler identified from photo audit');
+  assert.match(byCode.get('B1P01.03.01.01').spec, /V4L/, 'accumulator volume stamped on shell');
+  assert.match(byCode.get('B1P01.03.01.01').spec, /PS 350 bar/, 'accumulator working pressure from stamping');
+  assert.match(byCode.get('B1P02.01.09').spec, /DN12/, 'installed hydraulic hose size from hose writing');
+  assert.match(byCode.get('B1P01.03.01.04').note, /3\/4|۳\/۴/, 'B1P01 hose node-name size conflict flagged');
   assert.match(byCode.get('B1P01.03.02.02').spec, /۷۰ لیتر/);
   assert.match(byCode.get('B1P02.01.02.01').spec, /ISO VG 68/);
   assert.match(byCode.get('B1P01.01.07').spec, /DHV1218-2K/);
