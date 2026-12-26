@@ -15,6 +15,7 @@
     "audit:injection-live": "node scripts/audit-injection-live.js",
     "apply:b1p02-structure": "node scripts/apply-b1p02-structure.js",
     "correct:injection-structure": "node scripts/correct-injection-structure.js",
+    "enrich:b1p01-b1p02": "node scripts/enrich-b1p01-b1p02.js",
     "update:apply": "node scripts/apply-update.js",
     "provision:admin": "node create-admin.js",
     "test": "node --test test/*.test.js"
