@@ -1,0 +1,79 @@
+اجرای enrichment داده‌های دقیق B1P01/B1P02 روی Preview
+=====================================================
+نسخه اسکریپت: کامیت 073f9e8 (تأیید نهایی موتور هیدرولیک ۵.۵kW پلاک)
+اسکریپت: scripts/enrich-b1p01-b1p02.js
+مقصد اجرا: کانتینر Preview ‏bfg-r4110-preview-app (پورت 8082 روی هاست)
+                        هرگز Production (پورت 8080)
+
+نکته مهم درباره روش اجرا
+------------------------
+داده‌ها با همین اسکریپت Node داخل کانتینر Preview خورانده می‌شوند؛ اسکریپت در یک
+تراکنش واحد می‌نویسد، قبل از نوشتن روی هر ردیف row_version را چک می‌کند و اگر
+مشخصات یک گره از قبل با مقدار دیگری پر شده باشد، اجرا را متوقف (CONFLICT) می‌کند.
+ورود دستی از طریق UI/سلنیوم لازم نیست و توصیه نمی‌شود: حجم کار ۵۳ گره هدف +
+۱۸ ابزار کالیبراسیون جدید + ۴ به‌روزرسانی دوره + ۲ لینک روغن + اصلاح ریشه‌هاست
+و مسیر UI این گاردها را ندارد. دستورهای زیر را به‌ترتیب در PowerShell روی هاست
+ویندوز اجرا کنید.
+
+گام ۱ — دریافت نسخه تازه اسکریپت روی هاست
+-----------------------------------------
+cd E:\BFG-CMMS-v2-Development\preview-r4117-source
+git fetch origin arena/a481311d-bfg-cmms-v2
+git checkout FETCH_HEAD -- scripts/enrich-b1p01-b1p02.js
+
+گام ۲ — کپی اسکریپت داخل کانتینر Preview
+----------------------------------------
+docker cp .\scripts\enrich-b1p01-b1p02.js bfg-r4110-preview-app:/app/scripts/enrich-b1p01-b1p02.js
+
+گام ۳ — DRY-RUN فقط‌خواندنی (هیچ ردیفی تغییر نمی‌کند)
+------------------------------------------------------
+docker exec bfg-r4110-preview-app node scripts/enrich-b1p01-b1p02.js
+
+خروجی مورد انتظار:
+  DRY-RUN enrichment: roots B1P01 rowVersion=<عدد> B1P02 rowVersion=<عدد>
+    node enrichments: <N> action(s) over 53 targets; root actions: 2
+    instruments to create: 18; period updates: 4; oil links (503349): 2
+    ... فهرست اکشن‌ها با ~ و +
+  DRY-RUN complete: READ ONLY, no rows were written.
+
+اگر خط‌های CONFLICT یا MISSING یا UNRESOLVED دیدید، Apply نکنید.
+خروجی کامل این گام را برای من بفرستید تا قبل از Apply بازبینی کنم.
+
+گام ۴ — بک‌آپ تازه (الزامی برای Apply)
+--------------------------------------
+گیت اسکریپت: فایل بک‌آپ باید کمتر از ۲۴ ساعت عمر داشته باشد؛ دامپ قبلی
+(bfg-preview-preapply.dump مربوط به اجرای B1P02) منقضی است و قبول نمی‌شود.
+یک دامپ تازه از دیتابیس Preview مثل دفعه قبل روی هاست بسازید و داخل کانتینر
+کپی کنید:
+
+docker cp .\pre-enrich.dump bfg-r4110-preview-app:/app/backups/pre-enrich.dump
+
+گام ۵ — APPLY (فقط بعد از بازبینی خروجی dry-run و تأیید صریح)
+-------------------------------------------------------------
+docker exec bfg-r4110-preview-app node scripts/enrich-b1p01-b1p02.js --apply --backup backups/pre-enrich.dump
+
+خروجی موفق:
+  Backup verified: ... (sha256 ...)
+  APPLIED enrichment: nodes updated ..., instruments created ...,
+  periods updated ..., oil links created ...
+  VERIFY: re-run the dry-run (expect 0 actions) and ...
+
+گام ۶ — راستی‌آزمایی پس از اجرا
+-------------------------------
+dry-run دوباره (انتظار: صفر اکشن؛ یعنی اجرا ایدمپوتنت بوده):
+docker exec bfg-r4110-preview-app node scripts/enrich-b1p01-b1p02.js
+
+audit فقط‌خواندنی هر دو دستگاه:
+docker exec bfg-r4110-preview-app node scripts/audit-injection-live.js --codes B1P01,B1P02 --out backups/enrich-audit.json
+
+خروجی audit را بفرستید تا با مقادیر قبل از اجرا مقایسه کنم.
+
+تذکرها
+------
+- فقط Preview؛ به Production (8080) هیچ دستوری نزنید.
+- در متن دلیل (reason) یا هر دستور دیگری روی هاست، از لفظ‌های فارسی داخل
+  رشته‌های PowerShell استفاده نکنید (خرابی کاراکتر در پایپ)؛ دستورهای بالا
+  همگی ASCII هستند.
+- اجرای دوباره Apply امن است: اکشن تکراری ساخته نمی‌شود (نشانگر
+  [تکمیل دقیق 2026-12-25] در یادداشت‌ها و چک پر بودن فیلدها).
+- جزئیات داده‌ها و منابع هر مقدار: docs/B1P01-B1P02-RECONCILIATION-FA.md
