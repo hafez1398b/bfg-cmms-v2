@@ -52,7 +52,10 @@ test('confirmed values are encoded with sources; wrong seed values are corrected
   assert.match(byCode.get('B1P01.03.02.01').spec, /۲۷ لیتر بر دقیقه/);
   assert.match(byCode.get('B1P02.01.01.01').spec, /Hydro-Tek/);
   assert.match(byCode.get('B1P02.01.01.01').spec, /۵\.۵ kW/, 'nameplate power recorded');
-  assert.match(byCode.get('B1P02.01.01.01').note, /تعارض/, 'conflict with earlier 4.5kW confirmation stays flagged');
+  assert.match(byCode.get('B1P02.01.01.01').note, /نهایی تأیید کرد/, 'plate 5.5kW finally confirmed by user on 2026-12-26');
+  assert.ok(!/تعارض/.test(byCode.get('B1P02.01.01.01').note), 'motor-power conflict resolved, no longer flagged');
+  assert.match(byCode.get('B1P01.03.02.01').note, /نهایی تأیید کرد/, 'B1P01 hydraulic motor plate value finally confirmed');
+  assert.ok(!/تعارض/.test(byCode.get('B1P01.03.02.01').note), 'B1P01 motor-power conflict resolved');
   assert.equal(byCode.get('B1P02.01.01.01').brand, 'Hydro-Tek');
   assert.match(byCode.get('B1P02.01.06').spec, /4WE 10 G-33\/CG24N9Z4/, 'directional valve plate model');
   assert.match(byCode.get('B1P01.03.02.04').spec, /SMP-08-25μ/, 'return filter plate model');
