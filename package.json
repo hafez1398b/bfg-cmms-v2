@@ -21,7 +21,8 @@
     "provision:admin": "node create-admin.js",
     "test": "node --test test/*.test.js",
     "carry:b1p01-specs": "node scripts/carry-b1p01-specs.js",
-    "split:b1-agitators": "node scripts/split-tank-agitators.js"
+    "split:b1-agitators": "node scripts/split-tank-agitators.js",
+    "plate:b1p01": "node scripts/record-b1p01-plate.js"
   },
   "engines": {
     "node": ">=18.11"
