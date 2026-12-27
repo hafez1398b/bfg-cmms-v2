@@ -12,9 +12,17 @@
     "backup:equipment": "node scripts/create-equipment-restore-point.js",
     "migrate:equipment-v2": "node scripts/migrate-equipment-v2.js",
     "migrate:second-correction": "node scripts/migrate-second-correction.js",
+    "audit:injection-live": "node scripts/audit-injection-live.js",
+    "apply:b1p02-structure": "node scripts/apply-b1p02-structure.js",
+    "correct:injection-structure": "node scripts/correct-injection-structure.js",
+    "enrich:b1p01-b1p02": "node scripts/enrich-b1p01-b1p02.js",
+    "mirror:b1p01": "node scripts/mirror-b1p01-taxonomy.js",
     "update:apply": "node scripts/apply-update.js",
     "provision:admin": "node create-admin.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "carry:b1p01-specs": "node scripts/carry-b1p01-specs.js",
+    "split:b1-agitators": "node scripts/split-tank-agitators.js",
+    "plate:b1p01": "node scripts/record-b1p01-plate.js"
   },
   "engines": {
     "node": ">=18.11"
